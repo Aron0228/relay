@@ -1,0 +1,317 @@
+:host {
+  display: block;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  color: var(--color-text);
+}
+.chat-shell {
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  position: relative;
+  overflow: hidden;
+}
+.chat-shell.history-open {
+  grid-template-columns: 228px minmax(0, 1fr);
+}
+aside {
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--color-border);
+}
+.chat-main {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 60px;
+  flex-shrink: 0;
+  padding: 0 22px;
+}
+.header-leading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.conversation-name {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  max-width: 360px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.message-history {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 8px 32px 24px;
+}
+.message-column {
+  max-width: 740px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  min-height: 100%;
+}
+.empty-chat {
+  margin: auto 0;
+  padding: 40px 0 60px;
+}
+.empty-chat > svg {
+  color: var(--color-primary);
+  margin-bottom: 18px;
+}
+.empty-chat h2 {
+  font-size: 25px;
+  letter-spacing: -0.6px;
+  font-weight: 500;
+  line-height: 1.3;
+  margin: 0 0 10px;
+}
+.empty-chat > p {
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 1.7;
+  margin: 0;
+}
+.suggestions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 30px;
+}
+.suggestions button {
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  padding: 14px;
+  cursor: pointer;
+}
+.suggestions button:hover {
+  background: var(--color-surface);
+}
+.suggestions strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  margin-bottom: 7px;
+  line-height: 1.4;
+}
+.suggestions span {
+  display: block;
+  font-size: 11px;
+  color: var(--color-muted);
+  line-height: 1.5;
+}
+.composer-dock {
+  flex-shrink: 0;
+  padding: 12px 32px 20px;
+  background: var(--color-content);
+}
+.composer-column {
+  max-width: 740px;
+  margin: 0 auto;
+  position: relative;
+}
+.jump {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: absolute;
+  bottom: calc(100% + 20px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.error-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 24px;
+  color: var(--color-error);
+  font-size: 12px;
+  line-height: 1.6;
+  background: var(--color-surface);
+}
+.error-banner span {
+  flex: 1;
+}
+.connection-notice {
+  font-size: 11px;
+  text-align: center;
+  color: var(--color-muted);
+  margin: 0;
+  padding: 6px;
+}
+.other-response {
+  color: var(--color-muted);
+  font-size: 12px;
+  margin: 0 0 10px;
+}
+.other-response button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--color-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.loading {
+  color: var(--color-muted);
+  font-size: 13px;
+  margin-top: 32px;
+}
+.history-scrim {
+  display: none;
+}
+dialog {
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 24px;
+  width: min(420px, calc(100% - 32px));
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+dialog h2 {
+  font-size: 18px;
+  font-weight: 500;
+  margin: 0 0 20px;
+}
+dialog p {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--color-muted);
+}
+dialog label {
+  font-size: 12px;
+  display: block;
+  margin-bottom: 8px;
+}
+dialog input {
+  width: 100%;
+  padding: 11px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-content);
+  color: var(--color-text);
+  font: inherit;
+}
+dialog footer {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 24px;
+}
+dialog .danger {
+  color: var(--color-error);
+}
+.dialog-error {
+  color: var(--color-error);
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+@media (max-width: 1000px) {
+  .chat-shell.history-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  aside {
+    position: absolute;
+    z-index: 12;
+    inset: 0 auto 0 0;
+    width: 260px;
+    max-width: 85%;
+    background: var(--color-background);
+  }
+  .history-scrim {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 11;
+    background: rgb(0 0 0 / 0.4);
+    border: 0;
+  }
+  .chat-header {
+    height: 54px;
+    padding: 0 14px;
+  }
+  .message-history {
+    padding: 12px 20px 24px;
+  }
+  .composer-dock {
+    padding: 10px 20px 16px;
+  }
+  .conversation-name {
+    margin: 0;
+    max-width: 230px;
+  }
+}
+@media (max-width: 600px) {
+  .suggestions {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    margin-top: 24px;
+  }
+  .suggestions button {
+    padding: 12px 14px;
+  }
+  .suggestions strong {
+    margin: 0 0 3px;
+  }
+  .empty-chat {
+    padding: 24px 0 36px;
+  }
+  .empty-chat h2 {
+    font-size: 22px;
+  }
+  .empty-chat > p {
+    font-size: 13px;
+  }
+  .message-history {
+    padding: 10px 16px 20px;
+  }
+  .composer-dock {
+    padding: 8px 12px max(12px, env(safe-area-inset-bottom));
+  }
+  .message-column {
+    gap: 26px;
+  }
+  .error-banner {
+    padding: 8px 16px;
+  }
+  .header-leading {
+    gap: 6px;
+  }
+}

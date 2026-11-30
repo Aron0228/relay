@@ -133,6 +133,7 @@ export interface TokenUsage {
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string | null;
+  images?: {url: string; detail: 'high' | 'low'}[];
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   usage?: {inputTokens: number; outputTokens: number; totalTokens: number};
@@ -155,6 +156,7 @@ export interface AiProvider {
     signal: AbortSignal,
     requiredTool?: string,
     maxOutputTokens?: number,
+    onDelta?: (message: ChatMessage) => Promise<void>,
   ): Promise<ChatMessage>;
 }
 

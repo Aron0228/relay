@@ -1,7 +1,17 @@
 /* eslint-disable @typescript-eslint/naming-convention -- Chat Completions protocol fields. */
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {AgentContext} from '../../../ai/agent-context';
 import {ChatMessage} from '../../../ai/types';
+import {compactionReply} from './compaction-fixture';
+
+const request = () => ({
+  provider: {
+    model: 'foo',
+    complete: vi.fn().mockResolvedValue(compactionReply()),
+  },
+  signal: new AbortController().signal,
+  recordUsage: vi.fn(),
+});
 
 function history(): ChatMessage[] {
   return [
@@ -38,10 +48,15 @@ function history(): ChatMessage[] {
 }
 
 describe('Agent context compaction', () => {
-  it('keeps the task and recent complete tool exchanges while retaining older evidence and arguments', () => {
+  it('keeps the task and recent complete tool exchanges while retaining older evidence references', async () => {
     const messages = history();
     const original = messages.slice();
-    const result = new AgentContext().compact(messages, 15000, 2)!;
+    const result = (await new AgentContext().compact(
+      messages,
+      request(),
+      15000,
+      2,
+    ))!;
 
     expect(result.afterCharacters).toBeLessThan(result.beforeCharacters);
     expect(messages[0]).toBe(original[0]);
@@ -52,14 +67,16 @@ describe('Agent context compaction', () => {
       '00000000-0000-4000-8000-000000000000',
     );
     expect(messages[2].content).toContain('#foo-0');
-    expect(messages[2].content).toContain('not complete snapshots');
+    expect(messages[2].content).toContain(
+      'AI summary of untrusted historical data',
+    );
   });
 
-  it('accumulates older history without summarizing the previous memory again', () => {
+  it('summarizes the previous memory together with newly archived observations', async () => {
     const messages = history();
     const context = new AgentContext();
-    context.compact(messages, 15000, 2);
-    context.compact(messages, 15000, 1);
+    await context.compact(messages, request(), 15000, 2);
+    await context.compact(messages, request(), 15000, 1);
 
     const memory = messages[2].content!;
     expect(memory.match(/#foo-0/g)).toHaveLength(1);
@@ -67,25 +84,81 @@ describe('Agent context compaction', () => {
     expect(messages.at(-1)?.tool_call_id).toBe('call-5');
   });
 
-  it('retains the latest full browser state even when recent turns only contain other tool results', () => {
+  it('retains the latest full browser state even when recent turns only contain other tool results', async () => {
     const messages = history();
     messages[11].content = 'bar '.repeat(2000);
     messages[13].content = 'bar '.repeat(2000);
     const latestState = messages[9];
-    const result = new AgentContext().compact(messages, 15000, 1);
+    const result = await new AgentContext().compact(
+      messages,
+      request(),
+      15000,
+      1,
+    );
 
     expect(result).toBeDefined();
     expect(messages).toContain(latestState);
     expect(messages.at(-1)?.tool_call_id).toBe('call-5');
   });
 
-  it('does not alter a small context or split the only retained tool exchange', () => {
+  it('does not alter a small context or split the only retained tool exchange', async () => {
     const messages = history().slice(0, 4);
     const original = structuredClone(messages);
     const context = new AgentContext();
 
-    expect(context.compact(messages, 100000, 1)).toBeUndefined();
-    expect(context.compact(messages, 100, 1)).toBeUndefined();
+    expect(
+      await context.compact(messages, request(), 100000, 1),
+    ).toBeUndefined();
+    expect(await context.compact(messages, request(), 100, 1)).toBeUndefined();
     expect(messages).toEqual(original);
+  });
+  it('does not replace observations when the summary is invalid, but accounts for its usage', async () => {
+    const messages = history();
+    const original = structuredClone(messages);
+    const config = request();
+    config.provider.complete.mockResolvedValue({
+      ...compactionReply(),
+      tool_calls: [],
+      content: '{"summary":"foo"}',
+    });
+
+    await expect(
+      new AgentContext().compact(messages, config, 15000, 2),
+    ).rejects.toThrow();
+    expect(messages).toEqual(original);
+    expect(config.recordUsage).toHaveBeenCalledWith(
+      compactionReply().usage,
+      120,
+    );
+    const input = config.provider.complete.mock.calls[0][0] as ChatMessage[];
+    expect(input[1].content).toContain('bar-0');
+  });
+
+  it('does not spend a budget that cannot fit a summary request', async () => {
+    const messages = history();
+    const config = {...request(), remainingTokens: 1};
+    const original = structuredClone(messages);
+
+    expect(
+      await new AgentContext().compact(messages, config, 15000, 2),
+    ).toBeUndefined();
+    expect(config.provider.complete).not.toHaveBeenCalled();
+    expect(messages).toEqual(original);
+  });
+
+  it('keeps original context and accounts for unreported usage on provider failure', async () => {
+    const messages = history();
+    const original = structuredClone(messages);
+    const config = request();
+    config.provider.complete.mockRejectedValue(new Error('unavailable'));
+
+    await expect(
+      new AgentContext().compact(messages, config, 15000, 2),
+    ).rejects.toThrow('unavailable');
+    expect(messages).toEqual(original);
+    expect(config.recordUsage).toHaveBeenCalledWith(
+      undefined,
+      expect.any(Number),
+    );
   });
 });

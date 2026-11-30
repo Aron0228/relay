@@ -9,6 +9,7 @@ import 'theme.dart';
 import 'session_service.dart';
 import 'features/execution/execution_page.dart';
 import 'features/issues/issues_page.dart';
+import 'features/assistant/assistant_page.dart';
 
 const _navigation = [
   (
@@ -494,82 +495,114 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   Widget _content(bool mobile) => Container(
     margin: EdgeInsets.fromLTRB(mobile ? 8 : 0, mobile ? 0 : 8, 8, 8),
-    padding: EdgeInsets.all(mobile ? RelayTokens.medium : RelayTokens.large),
+    padding: EdgeInsets.all(
+      _selected == 'Assistant' && _workspace != null
+          ? 0
+          : mobile
+          ? RelayTokens.medium
+          : RelayTokens.large,
+    ),
     decoration: BoxDecoration(
       color: RelayTokens.content,
       border: Border.all(color: RelayTokens.border),
       borderRadius: BorderRadius.circular(RelayTokens.radius),
     ),
     child: SizedBox.expand(
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _selected,
-              style: TextStyle(
-                fontSize: mobile ? 26 : 32,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -1,
+      child:
+          _selected == 'Assistant' &&
+              widget.sessions != null &&
+              _workspace != null
+          ? AssistantPage(
+              key: ValueKey('${widget.sessions!.workspaceId}-assistant'),
+              sessions: widget.sessions!,
+            )
+          : SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _selected,
+                    style: TextStyle(
+                      fontSize: mobile ? 26 : 32,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -1,
+                    ),
+                  ),
+                  if (widget.sessions != null && _workspaceError != null)
+                    TextButton(
+                      onPressed: _loadWorkspaces,
+                      child: Text(_workspaceError!),
+                    ),
+                  if (widget.sessions != null &&
+                      !_workspaceReady &&
+                      _workspaceError == null)
+                    const CircularProgressIndicator(),
+                  if (widget.sessions != null &&
+                      _workspaceReady &&
+                      (_workspace == null || _selected == 'Workspace Settings'))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 24),
+                      child: WorkspaceSettings(
+                        key: ValueKey(
+                          '${_workspace?['id']}-${_workspace?['role']}',
+                        ),
+                        sessions: widget.sessions!,
+                        workspace: _workspace,
+                        onChanged: _loadWorkspaces,
+                      ),
+                    ),
+                  if (widget.sessions != null &&
+                      _workspace != null &&
+                      _selected == 'Assistant')
+                    Padding(
+                      padding: const EdgeInsets.only(top: 24),
+                      child: AssistantPage(
+                        key: ValueKey(
+                          '${widget.sessions!.workspaceId}-assistant',
+                        ),
+                        sessions: widget.sessions!,
+                      ),
+                    ),
+                  if (widget.sessions != null &&
+                      _workspace != null &&
+                      (_selected == 'Workers' || _selected == 'Runs'))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 24),
+                      child: ExecutionPage(
+                        key: ValueKey(
+                          '${widget.sessions!.workspaceId}-$_selected',
+                        ),
+                        sessions: widget.sessions!,
+                        workers: _selected == 'Workers',
+                      ),
+                    ),
+                  if (widget.sessions != null &&
+                      _workspace != null &&
+                      (_selected == 'Issues' || _selected == 'Pull Requests'))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 24),
+                      child: IssuesPage(
+                        key: ValueKey(
+                          '${widget.sessions!.workspaceId}-$_selected',
+                        ),
+                        sessions: widget.sessions!,
+                        pullRequests: _selected == 'Pull Requests',
+                      ),
+                    ),
+                  if (widget.error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: RelayTokens.medium),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          widget.error!,
+                          style: const TextStyle(color: RelayTokens.error),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
-            if (widget.sessions != null && _workspaceError != null)
-              TextButton(
-                onPressed: _loadWorkspaces,
-                child: Text(_workspaceError!),
-              ),
-            if (widget.sessions != null &&
-                !_workspaceReady &&
-                _workspaceError == null)
-              const CircularProgressIndicator(),
-            if (widget.sessions != null &&
-                _workspaceReady &&
-                (_workspace == null || _selected == 'Workspace Settings'))
-              Padding(
-                padding: const EdgeInsets.only(top: 24),
-                child: WorkspaceSettings(
-                  key: ValueKey('${_workspace?['id']}-${_workspace?['role']}'),
-                  sessions: widget.sessions!,
-                  workspace: _workspace,
-                  onChanged: _loadWorkspaces,
-                ),
-              ),
-            if (widget.sessions != null &&
-                _workspace != null &&
-                (_selected == 'Workers' || _selected == 'Runs'))
-              Padding(
-                padding: const EdgeInsets.only(top: 24),
-                child: ExecutionPage(
-                  key: ValueKey('${widget.sessions!.workspaceId}-$_selected'),
-                  sessions: widget.sessions!,
-                  workers: _selected == 'Workers',
-                ),
-              ),
-            if (widget.sessions != null &&
-                _workspace != null &&
-                (_selected == 'Issues' || _selected == 'Pull Requests'))
-              Padding(
-                padding: const EdgeInsets.only(top: 24),
-                child: IssuesPage(
-                  key: ValueKey('${widget.sessions!.workspaceId}-$_selected'),
-                  sessions: widget.sessions!,
-                  pullRequests: _selected == 'Pull Requests',
-                ),
-              ),
-            if (widget.error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: RelayTokens.medium),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    widget.error!,
-                    style: const TextStyle(color: RelayTokens.error),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
     ),
   );
 

@@ -80,6 +80,7 @@ const escapeHtml = (value: string) =>
 })
 export class MarkdownContent {
   readonly content = input.required<string>();
+  readonly allowImages = input(true);
   readonly baseUrl = input.required<string>();
   protected readonly html = computed(() => {
     const base = this.baseUrl();
@@ -105,6 +106,7 @@ export class MarkdownContent {
         : text;
     };
     renderer.image = ({ href, text }) => {
+      if (!this.allowImages()) return escapeHtml(text);
       const source = url(href, true);
       return source
         ? `<img src="${source}" alt="${escapeHtml(text)}" loading="lazy">`

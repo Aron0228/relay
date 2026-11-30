@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/naming-convention -- Chat Completions protocol uses snake_case fields. */
+import {readChatStream} from './chat-stream';
 import {z} from 'zod';
 import {setTimeout as delay} from 'node:timers/promises';
 import {positiveInteger} from './config';
@@ -49,6 +50,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
     signal: AbortSignal,
     requiredTool?: string,
     maxOutputTokens?: number,
+    onDelta?: (message: ChatMessage) => Promise<void>,
   ): Promise<ChatMessage> {
     const requestSignal = AbortSignal.any([
       signal,
@@ -68,7 +70,20 @@ export class OpenAiCompatibleProvider implements AiProvider {
         },
         body: JSON.stringify({
           model: this.model,
-          messages,
+          messages: messages.map(({images, ...message}) =>
+            images?.length
+              ? {
+                  ...message,
+                  content: [
+                    {type: 'text', text: message.content ?? ''},
+                    ...images.map(image => ({
+                      type: 'image_url',
+                      image_url: image,
+                    })),
+                  ],
+                }
+              : message,
+          ),
           tools,
           tool_choice: requiredTool
             ? {type: 'function', function: {name: requiredTool}}
@@ -77,7 +92,8 @@ export class OpenAiCompatibleProvider implements AiProvider {
             this.maxTokens,
             maxOutputTokens ?? this.maxTokens,
           ),
-          stream: false,
+          stream: Boolean(onDelta),
+          ...(onDelta ? {stream_options: {include_usage: true}} : {}),
         }),
         signal: requestSignal,
       });
@@ -97,6 +113,12 @@ export class OpenAiCompatibleProvider implements AiProvider {
 
       await delay(1000 * attempt, undefined, {signal: requestSignal});
     }
+
+    if (
+      onDelta &&
+      response.headers.get('content-type')?.includes('text/event-stream')
+    )
+      return readChatStream(response, onDelta, requestSignal);
 
     const {choices, usage} = completionSchema.parse(await response.json());
     const message = choices[0].message;

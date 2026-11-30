@@ -115,7 +115,6 @@ You have no browser and cannot claim observations or confirm bugs. Public summar
   };
   const context = new AgentContext({
     preserveLatestObservation: false,
-    argumentCharacters: 1600,
     instruction:
       'Earlier planner responses were rejected proposals, never an accepted plan or evidence. Use the original task, finish schema and validation feedback to correct the proposal.',
   });
@@ -124,8 +123,21 @@ You have no browser and cannot claim observations or confirm bugs. Public summar
 
   for (let attempt = 1; attempt <= GENERAL_PLAN_MAX_ATTEMPTS; attempt++) {
     signal.throwIfAborted();
-    const compacted = context.compact(
+    const compacted = await context.compact(
       messages,
+      {
+        provider,
+        signal,
+        remainingTokens: GENERAL_PLAN_TOKEN_BUDGET - chargedTokens,
+        recordUsage: (usage, charged) => {
+          chargedTokens += charged;
+          metrics.inputTokens += usage?.inputTokens ?? 0;
+          metrics.outputTokens += usage?.outputTokens ?? 0;
+          metrics.totalTokens += usage?.totalTokens ?? 0;
+          metrics.reportedRequests += usage ? 1 : 0;
+          metrics.unreportedRequests += usage ? 0 : 1;
+        },
+      },
       Math.min(context.threshold, GENERAL_PLAN_TOKEN_BUDGET / 2),
       0,
     );

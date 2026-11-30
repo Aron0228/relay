@@ -57,6 +57,28 @@ export class RunController {
   }
 
   @authorizeIam(IAM_ACTION.RunRead, IAM_RESOURCE_TYPE.Run)
+  @get('/api/runs/{id}/media/screenshots/{evidenceId}')
+  @authenticate('session')
+  async screenshot(
+    @param.path.string('id', {schema: {format: 'uuid'}}) id: string,
+    @param.path.string('evidenceId', {schema: {format: 'uuid'}})
+    evidenceId: string,
+    @inject(SecurityBindings.USER) user: UserProfile,
+  ): Promise<Response> {
+    await this.workers.getOwned(id, user[securityId]);
+    const file = await this.workers.screenshotPath(id, evidenceId);
+    this.mediaHeaders();
+    this.response.setHeader('Content-Type', 'image/jpeg');
+    await new Promise<void>((resolve, reject) =>
+      this.response.sendFile(file, error =>
+        error ? reject(error) : resolve(),
+      ),
+    );
+
+    return this.response;
+  }
+
+  @authorizeIam(IAM_ACTION.RunRead, IAM_RESOURCE_TYPE.Run)
   @get('/api/runs/{id}/media/stream')
   @authenticate('session')
   async ownedStream(

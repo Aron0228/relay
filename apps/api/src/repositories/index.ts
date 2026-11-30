@@ -8,3 +8,6 @@ export * from './knowledge/knowledge-verification.repository';
 export * from './knowledge/run-patch.repository';
 export * from './execution/test-schedule.repository';
 export * from './execution/issue-candidate.repository';
+
+export * from './assistant/conversation.repository';
+export * from './assistant/message.repository';

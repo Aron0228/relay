@@ -27,3 +27,5 @@ export * from './general-test-scheduler.service';
 export * from './general-testing.service';
 export * from './issue-candidate.service';
 export * from './issue-publication.service';
+export * from './assistant-data.service';
+export * from './assistant.service';

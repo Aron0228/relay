@@ -516,6 +516,29 @@ export class WorkerService {
     }
   }
 
+  async screenshotPath(id: string, evidenceId: string): Promise<string> {
+    const evidence = await this.events.findOne({
+      where: {id: evidenceId, runId: id, type: 'agent.evidence'},
+    });
+    if (
+      evidence?.payload.screenshotFile !== `${id}/screenshots/${evidenceId}.jpg`
+    )
+      throw new HttpErrors.NotFound('Screenshot not found');
+    const file = path.join(
+      this.videoDirectory,
+      id,
+      'screenshots',
+      `${evidenceId}.jpg`,
+    );
+    try {
+      await access(file);
+    } catch {
+      throw new HttpErrors.NotFound('Screenshot not found');
+    }
+
+    return file;
+  }
+
   videoPath(id: string): string {
     return path.join(this.videoDirectory, id, 'session.webm');
   }

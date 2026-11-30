@@ -101,8 +101,19 @@ export async function collectPrContext(
 
   for (let turn = 1; turn <= maxTurns; turn++) {
     signal.throwIfAborted();
-    const compacted = context.compact(
+    const compacted = await context.compact(
       messages,
+      {
+        provider,
+        signal,
+        recordUsage: usage => {
+          metrics.inputTokens += usage?.inputTokens ?? 0;
+          metrics.outputTokens += usage?.outputTokens ?? 0;
+          metrics.totalTokens += usage?.totalTokens ?? 0;
+          metrics.reportedRequests += usage ? 1 : 0;
+          metrics.unreportedRequests += usage ? 0 : 1;
+        },
+      },
       Math.min(90000, context.threshold),
     );
     if (compacted)

@@ -48,6 +48,7 @@ export const IAM_POLICIES: readonly IamPolicy[] = [
     effect: IAM_EFFECT.Allow,
     actions: [
       IAM_ACTION.WorkspaceRead,
+      IAM_ACTION.AssistantUse,
       IAM_ACTION.ScheduleRead,
       IAM_ACTION.GeneralTestRead,
     ],

@@ -1,3 +1,4 @@
+import {compactionReply} from './compaction-fixture';
 /* eslint-disable @typescript-eslint/naming-convention -- Chat Completions protocol uses snake_case. */
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {planGeneralTest} from '../../../ai/general-testing';
@@ -77,14 +78,15 @@ describe('General test planning', () => {
     ];
     const complete = vi
       .fn<AiProvider['complete']>()
-      .mockImplementation(async messages => {
+      .mockImplementation(async (messages, _tools, _signal, requiredTool) => {
+        if (requiredTool === 'summarizeContext') return compactionReply();
         requests.push(structuredClone(messages));
         return replies[requests.length - 1];
       });
     const result = await planner(complete);
 
     expect(result.plan).toEqual(validPlan);
-    expect(result.metrics.totalTokens).toBe(240);
+    expect(result.metrics.totalTokens).toBe(360);
     expect(requests[1][0]).toEqual(requests[0][0]);
     expect(requests[1][1]).toEqual(requests[0][1]);
     expect(requests[1][2].content).toContain('rejected proposals');
@@ -93,7 +95,7 @@ describe('General test planning', () => {
       '[General testing] Planning context compacted',
       expect.objectContaining({attempt: 2}),
     );
-    expect(complete).toHaveBeenCalledTimes(2);
+    expect(complete).toHaveBeenCalledTimes(3);
   });
 
   it('keeps invalid plans out of execution after the bounded correction attempt', async () => {

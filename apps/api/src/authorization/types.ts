@@ -1,6 +1,7 @@
 import {WorkspaceRole} from '../models/auth/workspace-member.model';
 
 export const IAM_ACTION = {
+  AssistantUse: 'assistant:use',
   ScheduleRead: 'schedule:read',
   ScheduleManage: 'schedule:manage',
   GeneralTestRead: 'general-test:read',

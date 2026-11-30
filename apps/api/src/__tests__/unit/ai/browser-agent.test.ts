@@ -1,3 +1,4 @@
+import {compactionReply} from './compaction-fixture';
 /* eslint-disable @typescript-eslint/naming-convention -- Chat Completions protocol fields. */
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {BrowserAgent} from '../../../ai/browser-agent';
@@ -63,18 +64,24 @@ describe('Browser agent', () => {
     );
   });
 
-  it('compacts older snapshots during execution without making extra provider requests', async () => {
+  it('compacts older snapshots during execution using model memory and charging its reported tokens', async () => {
     vi.stubEnv('AI_COMPACT_THRESHOLD_CHARACTERS', '12000');
     vi.stubEnv('AI_COMPACT_KEEP_TURNS', '1');
     const {agent, browser, complete, emit} = fixture();
     vi.mocked(browser.observe).mockResolvedValue('foo '.repeat(2000));
-    for (let index = 0; index < 6; index++)
-      complete.mockResolvedValueOnce(call('browserSnapshot'));
+    let calls = 0;
+    complete.mockImplementation(
+      async (_messages, _tools, _signal, required) => {
+        if (required === 'summarizeContext') return compactionReply();
+        return calls++ < 6 ? call('browserSnapshot') : call('finish', verdict);
+      },
+    );
 
     const result = await agent.run(input, new AbortController().signal);
 
     expect(result.stopReason).toBe('finished');
-    expect(complete).toHaveBeenCalledTimes(7);
+    expect(complete.mock.calls.length).toBeGreaterThan(7);
+    expect(result.tokenUsage?.totalTokens).toBeGreaterThan(0);
     expect(emit).toHaveBeenCalledWith(
       'agent.context_compacted',
       expect.objectContaining({archivedMessages: expect.any(Number)}),
