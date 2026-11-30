@@ -1,6 +1,5 @@
 :host {
   display: block;
-  margin-top: 24px;
 }
 
 .toolbar,
@@ -241,10 +240,6 @@ p {
   }
 }
 
-.run-metrics {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 24px;
+app-run-metrics {
   margin-bottom: 24px;
 }

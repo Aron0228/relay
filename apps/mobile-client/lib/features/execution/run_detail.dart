@@ -8,6 +8,7 @@ import 'activity_timeline.dart';
 import 'run_media.dart';
 import 'run_status.dart';
 import 'run_knowledge.dart';
+import 'run_metrics.dart';
 
 class RunDetailPage extends StatefulWidget {
   const RunDetailPage({
@@ -159,19 +160,12 @@ class _RunDetailPageState extends State<RunDetailPage> {
 
     return Padding(
       padding: const EdgeInsets.only(top: 16),
-      child: Wrap(
-        spacing: 24,
-        runSpacing: 8,
-        children: [
-          Text('Failed tool calls: $failed'),
-          Text(
-            'Tokens used: ${reported ? usage!['totalTokens'] : 'Unavailable'}${partial ? ' (partial)' : ''}',
-          ),
-          if (reported)
-            Text(
-              'Input: ${usage!['inputTokens']} · Output: ${usage['outputTokens']}',
-            ),
-        ],
+      child: RunMetrics(
+        failedToolCalls: failed as num,
+        totalTokens: reported ? usage!['totalTokens'] as num : null,
+        inputTokens: usage?['inputTokens'] as num? ?? 0,
+        outputTokens: usage?['outputTokens'] as num? ?? 0,
+        partial: partial,
       ),
     );
   }

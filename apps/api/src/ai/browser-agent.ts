@@ -1,3 +1,4 @@
+import {AgentContext} from './agent-context';
 import {randomUUID} from 'node:crypto';
 import {
   KNOWLEDGE_TOOLS,
@@ -100,6 +101,7 @@ export class BrowserAgent {
         role: 'user',
         content: JSON.stringify({
           goal: input.prompt,
+          generalTesting: input.generalTesting,
           ...(reproduction ? {reproduction: reproduction.context()} : {}),
           targetUrl: input.targetUrl,
           maxTurns,
@@ -120,8 +122,12 @@ export class BrowserAgent {
 
       return id;
     };
+    const agentContext = new AgentContext();
+    const compactThreshold = Math.min(this.maxContext, agentContext.threshold);
+    const compactKeepTurns = agentContext.keepTurns;
     let phase: 'browser' | 'provider' = 'browser';
     let turns = 0;
+    let chargedTokens = 0;
     let toolCalls = 0;
     let failedToolCalls = 0;
     let lastFinishError: string | undefined;
@@ -249,7 +255,7 @@ export class BrowserAgent {
       });
 
       await supplyPatches(initialObservation);
-      if (this.knowledge)
+      if (this.knowledge && !input.generalTesting)
         messages.push({role: 'user', content: KNOWLEDGE_CAPTURE_CHECKPOINT});
 
       while (turns < maxTurns) {
@@ -262,6 +268,13 @@ export class BrowserAgent {
           );
         }
 
+        const compacted = agentContext.compact(
+          messages,
+          compactThreshold,
+          compactKeepTurns,
+        );
+        if (compacted) this.emit('agent.context_compacted', compacted);
+
         if (JSON.stringify(messages).length > this.maxContext) {
           return conclude(
             'context_limit',
@@ -269,11 +282,25 @@ export class BrowserAgent {
           );
         }
 
-        turns++;
-        this.emit('agent.turn_started', {turn: turns});
+        let availableTools = [
+          ...(input.fixVerification
+            ? FIX_VERIFICATION_TOOLS
+            : input.verification
+              ? VERIFICATION_TOOLS
+              : reproduction
+                ? REPRODUCTION_TOOLS
+                : BROWSER_TOOLS),
+          ...(this.knowledge ? KNOWLEDGE_TOOLS : []),
+        ];
+        const requestSize = Buffer.byteLength(
+          JSON.stringify({messages, tools: availableTools}),
+        );
         const finishing =
-          turns >= maxTurns - (input.verification ? 1 : 0) ||
-          toolCalls >= maxToolCalls - (input.verification ? 2 : 1);
+          !!lastFinishError ||
+          turns + 1 >= maxTurns - (input.verification ? 1 : 0) ||
+          toolCalls >= maxToolCalls - (input.verification ? 2 : 1) ||
+          (input.budget !== undefined &&
+            input.budget.maxTokens - chargedTokens <= requestSize * 2 + 4096);
 
         if (
           this.knowledge &&
@@ -290,10 +317,32 @@ export class BrowserAgent {
           messages.push({
             role: 'user',
             content:
-              'The remaining budget is low. Call finish now using evidence already collected. If finish rejects the report, correct it without repeating browser actions. Use inconclusive if evidence is insufficient.',
+              'Call finish now using evidence already collected; preserve the remaining budget for the final report. If finish rejects the report, correct it without repeating browser actions. Use inconclusive if evidence is insufficient.',
           });
         }
 
+        if (finishing)
+          availableTools = availableTools.filter(
+            tool => tool.function.name === 'finish',
+          );
+
+        const estimatedInput = Buffer.byteLength(
+          JSON.stringify({messages, tools: availableTools}),
+        );
+        const outputAllowance = input.budget
+          ? Math.min(
+              2048,
+              input.budget.maxTokens - chargedTokens - estimatedInput,
+            )
+          : undefined;
+        if (outputAllowance !== undefined && outputAllowance < 1)
+          return conclude(
+            'token_limit',
+            `The token budget could not accommodate another request (${chargedTokens} tokens charged, ${input.budget!.maxTokens} reserved; next input upper estimate ${estimatedInput}).`,
+          );
+
+        turns++;
+        this.emit('agent.turn_started', {turn: turns});
         phase = 'provider';
 
         if (input.fixVerification) {
@@ -306,18 +355,10 @@ export class BrowserAgent {
 
         const response = await this.provider.complete(
           messages,
-          [
-            ...(input.fixVerification
-              ? FIX_VERIFICATION_TOOLS
-              : input.verification
-                ? VERIFICATION_TOOLS
-                : reproduction
-                  ? REPRODUCTION_TOOLS
-                  : BROWSER_TOOLS),
-            ...(this.knowledge ? KNOWLEDGE_TOOLS : []),
-          ],
+          availableTools,
           signal,
           finishing ? 'finish' : undefined,
+          outputAllowance,
         );
         if (input.fixVerification) {
           console.info(
@@ -332,6 +373,8 @@ export class BrowserAgent {
 
         signal.throwIfAborted();
         const {usage, ...message} = response;
+        chargedTokens +=
+          usage?.totalTokens ?? estimatedInput + (outputAllowance ?? 2048);
 
         if (usage) {
           tokenUsage.inputTokens += usage.inputTokens;

@@ -1,3 +1,4 @@
+import '../general_testing/general_testing.dart';
 import '../../widgets/app_dropdown.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -268,6 +269,42 @@ class _ExecutionPageState extends State<ExecutionPage> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
+      if (!widget.workers)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () async {
+              final api = WorkspaceApi(widget.sessions);
+              try {
+                final workspaces = await api.list('/workspaces');
+                final workspace = workspaces.firstWhere(
+                  (item) => item['id'] == widget.sessions.workspaceId,
+                );
+                if (!context.mounted) return;
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => Scaffold(
+                      appBar: AppBar(title: const Text('General tests')),
+                      body: SingleChildScrollView(
+                        padding: const EdgeInsets.all(20),
+                        child: GeneralTesting(
+                          sessions: widget.sessions,
+                          workspaceId: widget.sessions.workspaceId!,
+                          admin: workspace['role'] == 'admin',
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              } catch (error) {
+                if (mounted) setState(() => _error = error.toString());
+              } finally {
+                api.close();
+              }
+            },
+            child: const Text('General tests and schedules'),
+          ),
+        ),
       Row(
         children: [
           Expanded(

@@ -1,3 +1,4 @@
+import {GeneralTestState} from '../../ai/general-testing';
 import {belongsTo, Entity, model, property} from '@loopback/repository';
 import {Workspace} from '../auth/workspace.model';
 import {Environment} from '../auth/environment.model';
@@ -7,6 +8,7 @@ import {GithubPullRequest} from '../github/pull-request.model';
 import {User} from '../auth/user.model';
 
 export const TASK_KIND = {
+  GeneralTesting: 'general_testing',
   IssueReproduction: 'issue_reproduction',
   PrVerification: 'pr_verification',
 } as const;
@@ -24,6 +26,8 @@ export const TASK_STATUS = {
 export type TaskStatus = (typeof TASK_STATUS)[keyof typeof TASK_STATUS];
 
 export const TASK_OUTCOME = {
+  Passed: 'passed',
+  Failed: 'failed',
   Fixed: 'fixed',
   NotFixed: 'not_fixed',
   Reproduced: 'reproduced',
@@ -162,17 +166,15 @@ export class Task extends Entity {
 
   @property({
     type: 'number',
-    required: true,
     postgresql: {columnName: 'source_comment_id', dataType: 'bigint'},
   })
-  sourceCommentId!: number;
+  sourceCommentId?: number;
 
   @property({
     type: 'string',
-    required: true,
     postgresql: {columnName: 'source_comment_url', dataType: 'text'},
   })
-  sourceCommentUrl!: string;
+  sourceCommentUrl?: string;
 
   @property({
     type: 'string',
@@ -284,6 +286,24 @@ export class Task extends Entity {
     postgresql: {columnName: 'ended_at', dataType: 'timestamptz'},
   })
   endedAt?: Date | null;
+
+  @property({type: 'string', postgresql: {columnName: 'schedule_id'}})
+  scheduleId?: string | null;
+
+  @property({type: 'date', postgresql: {columnName: 'scheduled_for'}})
+  scheduledFor?: Date | null;
+
+  @property({
+    type: 'object',
+    postgresql: {columnName: 'general_state', dataType: 'jsonb'},
+  })
+  generalState?: GeneralTestState | null;
+
+  @property({type: 'string', postgresql: {columnName: 'workflow_token'}})
+  workflowToken?: string | null;
+
+  @property({type: 'date', postgresql: {columnName: 'workflow_expires_at'}})
+  workflowExpiresAt?: Date | null;
 
   constructor(data?: Partial<Task>) {
     super(data);
