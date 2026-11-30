@@ -336,6 +336,7 @@ describe('IAM authorization (acceptance)', () => {
             candidateId: randomUUID(),
             conversationId: randomUUID(),
             evidenceId: randomUUID(),
+            insightId: randomUUID(),
             patchId: randomUUID(),
           };
           const url = path.replace(

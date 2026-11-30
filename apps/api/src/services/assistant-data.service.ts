@@ -1,3 +1,4 @@
+import {DashboardMetricService} from './dashboard-metric.service';
 import {BindingScope, injectable, service} from '@loopback/core';
 import {repository} from '@loopback/repository';
 import {HttpErrors} from '@loopback/rest';
@@ -31,6 +32,7 @@ export class AssistantDataService {
     @repository(TaskRepository) private tasks: TaskRepository,
     @service(IamAuthorizationService)
     private authorization: IamAuthorizationService,
+    @service(DashboardMetricService) private dashboards: DashboardMetricService,
   ) {}
 
   async execute(
@@ -38,6 +40,7 @@ export class AssistantDataService {
     userId: string,
     name: string,
     args: unknown,
+    window?: {since: string; until: string},
   ): Promise<AssistantToolOutput> {
     await this.authorization.workspace(
       workspaceId,
@@ -72,6 +75,32 @@ export class AssistantDataService {
     }
 
     switch (name) {
+      case ASSISTANT_TOOL.Dashboard: {
+        const snapshot = await this.dashboards.read(
+          workspaceId,
+          userId,
+          input.days,
+          input.environmentId,
+        );
+        const data = {
+          ...snapshot,
+          groups: [
+            {stage: 'daily aggregates', status: 'all', ...snapshot.totals},
+          ],
+          daily: true,
+        };
+        return {
+          data,
+          sources: [
+            {
+              id: snapshot.sourceId,
+              kind: 'metrics',
+              title: 'Daily dashboard metrics',
+              data,
+            },
+          ],
+        };
+      }
       case ASSISTANT_TOOL.Guide: {
         const source: AssistantSource = {
           id: 'guide:workflows',
@@ -124,11 +153,14 @@ export class AssistantDataService {
         };
       }
       case ASSISTANT_TOOL.Runs: {
-        const since = new Date(Date.now() - input.days! * 86400000);
+        const since = window
+          ? new Date(window.since)
+          : new Date(Date.now() - input.days! * 86400000);
         const rows = (await this.runs.execute(
           `SELECT r.id,r.stage,r.status,r.task_id AS "taskId",r.environment_id AS "environmentId",r.created_at AS "createdAt",r.started_at AS "startedAt",r.ended_at AS "endedAt",left(COALESCE(t.issue_title,r.agent_input->>'prompt',r.script_name),200) AS title,rr.result->>'verdict' AS verdict,left(rr.result->>'summary',700) AS summary,rr.result->'tokenUsage' AS "tokenUsage",rr.result->>'stopReason' AS "stopReason"
           FROM execution.run r LEFT JOIN execution.task t ON t.id=r.task_id LEFT JOIN execution.run_result rr ON rr.run_id=r.id
           WHERE r.workspace_id=$1 AND r.created_at >= $2 AND ($3::uuid IS NULL OR r.environment_id=$3) AND ($4='' OR COALESCE(t.issue_title,r.agent_input->>'prompt',r.script_name) ILIKE $5 OR r.id::text=$4)
+          AND ($7::timestamptz IS NULL OR r.created_at < $7::timestamptz)
           ORDER BY r.created_at DESC,r.id DESC LIMIT $6`,
           [
             workspaceId,
@@ -137,6 +169,7 @@ export class AssistantDataService {
             input.query,
             `%${input.query}%`,
             input.limit,
+            window ? new Date(window.until) : null,
           ],
         )) as {id: string; title: string; [key: string]: unknown}[];
         const sources = rows.map(row =>

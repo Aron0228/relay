@@ -29,7 +29,9 @@ describe('Workspace routes', () => {
     workspaces.items.set([workspace]);
     workspaces.ready.set(true);
     vi.spyOn(workspaces, 'refresh').mockResolvedValue();
-    vi.spyOn(workspaces, 'request').mockResolvedValue([]);
+    vi.spyOn(workspaces, 'request').mockImplementation(async (_method, path) =>
+      path.includes('/dashboard?') ? (null as never) : ([] as never),
+    );
     sessions = TestBed.inject(SessionService);
     vi.spyOn(sessions, 'me').mockReturnValue(of({ name: 'Finn the Human' }));
     vi.spyOn(sessions, 'logout').mockReturnValue(of({}));

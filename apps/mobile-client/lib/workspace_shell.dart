@@ -10,6 +10,7 @@ import 'session_service.dart';
 import 'features/execution/execution_page.dart';
 import 'features/issues/issues_page.dart';
 import 'features/assistant/assistant_page.dart';
+import 'features/dashboard/dashboard_page.dart';
 
 const _navigation = [
   (
@@ -549,6 +550,21 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                         sessions: widget.sessions!,
                         workspace: _workspace,
                         onChanged: _loadWorkspaces,
+                      ),
+                    ),
+                  if (widget.sessions != null &&
+                      _workspace != null &&
+                      _selected == 'Overview')
+                    Padding(
+                      padding: const EdgeInsets.only(top: 24),
+                      child: DashboardPage(
+                        key: ValueKey(
+                          '${widget.sessions!.workspaceId}-dashboard',
+                        ),
+                        sessions: widget.sessions!,
+                        admin:
+                            _workspace?['role'] == 'admin' ||
+                            _workspace?['isOwner'] == true,
                       ),
                     ),
                   if (widget.sessions != null &&

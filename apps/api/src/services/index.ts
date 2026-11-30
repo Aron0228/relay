@@ -29,3 +29,5 @@ export * from './issue-candidate.service';
 export * from './issue-publication.service';
 export * from './assistant-data.service';
 export * from './assistant.service';
+export * from './dashboard-metric.service';
+export * from './dashboard-insight.service';
