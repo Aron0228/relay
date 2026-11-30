@@ -48,12 +48,15 @@ export class OpenAiCompatibleProvider implements AiProvider {
     tools: AgentTool[],
     signal: AbortSignal,
     requiredTool?: string,
+    maxOutputTokens?: number,
   ): Promise<ChatMessage> {
     const requestSignal = AbortSignal.any([
       signal,
       AbortSignal.timeout(this.timeoutMs),
     ]);
-    const retries = positiveInteger('AI_REQUEST_MAX_ATTEMPTS', 3);
+    const retries = maxOutputTokens
+      ? 1
+      : positiveInteger('AI_REQUEST_MAX_ATTEMPTS', 3);
     let response: globalThis.Response;
 
     for (let attempt = 1; ; attempt++) {
@@ -70,7 +73,10 @@ export class OpenAiCompatibleProvider implements AiProvider {
           tool_choice: requiredTool
             ? {type: 'function', function: {name: requiredTool}}
             : 'auto',
-          max_tokens: this.maxTokens,
+          max_tokens: Math.min(
+            this.maxTokens,
+            maxOutputTokens ?? this.maxTokens,
+          ),
           stream: false,
         }),
         signal: requestSignal,

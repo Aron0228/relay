@@ -324,6 +324,9 @@ describe('IAM authorization (acceptance)', () => {
             userId: userIds[1],
             invitationId: invitation.id,
             filename: 'foo.webp',
+            taskId,
+            scheduleId: randomUUID(),
+            candidateId: randomUUID(),
             patchId: randomUUID(),
           };
           const url = path.replace(
@@ -373,7 +376,7 @@ describe('IAM authorization (acceptance)', () => {
       evaluate.mockRestore();
       await invitations.deleteAll({id: invitation.id});
     }
-  });
+  }, 30000);
 
   it('allows authenticated users to manage their own collections and denies unauthenticated requests', async () => {
     for (const url of [

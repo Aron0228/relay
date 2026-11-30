@@ -464,6 +464,72 @@ export class GithubAppService {
     return {files, truncated: comparison.files.length >= 100};
   }
 
+  async findCandidateIssue(
+    installationId: number,
+    repositoryId: number,
+    marker: string,
+  ) {
+    const app = this.parse(
+      z.object({id: z.number(), slug: z.string()}),
+      await this.request('/app', this.jwt()),
+    );
+    const repo = await this.requireRepository(installationId, repositoryId);
+    const path = repo.full_name.split('/').map(encodeURIComponent).join('/');
+    const schema = z.array(
+      z.object({
+        number: z.number().int().positive(),
+        html_url: z.url(),
+        body: z.string().nullable(),
+        user: z.object({type: z.string(), login: z.string()}).nullable(),
+        performed_via_github_app: z.object({id: z.number()}).nullish(),
+        pull_request: z.object({}).optional(),
+      }),
+    );
+
+    for (let page = 1; page <= 20; page++) {
+      const issues = this.parse(
+        schema,
+        await this.installedRequest(
+          installationId,
+          `/repos/${path}/issues?state=all&sort=created&direction=desc&per_page=100&page=${page}`,
+        ),
+      );
+      const found = issues.find(
+        issue =>
+          !issue.pull_request &&
+          issue.body?.includes(marker) &&
+          issue.user?.type === 'Bot' &&
+          (issue.performed_via_github_app?.id === app.id ||
+            issue.user.login === `${app.slug}[bot]`),
+      );
+      if (found) return {number: found.number, url: found.html_url};
+      if (issues.length < 100) return undefined;
+    }
+    throw new HttpErrors.ServiceUnavailable(
+      'Issue reconciliation reached its page limit; no duplicate issue was sent',
+    );
+  }
+
+  async createIssue(
+    installationId: number,
+    repositoryId: number,
+    title: string,
+    body: string,
+  ) {
+    const repo = await this.requireRepository(installationId, repositoryId);
+    const path = repo.full_name.split('/').map(encodeURIComponent).join('/');
+    const issue = this.parse(
+      z.object({number: z.number().int().positive(), html_url: z.url()}),
+      await this.installedRequest(
+        installationId,
+        `/repos/${path}/issues`,
+        'POST',
+        {title, body},
+      ),
+    );
+    return {number: issue.number, url: issue.html_url};
+  }
+
   async findTaskComment(
     installationId: number,
     repositoryId: number,

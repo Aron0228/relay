@@ -1,3 +1,4 @@
+import '../general_testing/general_testing.dart';
 import '../../widgets/app_dropdown.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -604,7 +605,7 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
 
   @override
   Widget build(BuildContext context) => DefaultTabController(
-    length: 5,
+    length: 6,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -636,6 +637,7 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
             Tab(text: 'Environments'),
             Tab(text: 'GitHub'),
             Tab(text: 'Knowledge'),
+            Tab(text: 'Testing'),
           ],
         ),
         const SizedBox(height: 12),
@@ -654,6 +656,12 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                 Offstage(offstage: _tab != 0, child: _generalTab()),
                 Offstage(offstage: _tab != 1, child: _membersTab()),
                 Offstage(offstage: _tab != 2, child: _environmentsTab()),
+                if (_tab == 5)
+                  GeneralTesting(
+                    sessions: widget.sessions,
+                    workspaceId: widget.workspace!['id'] as String,
+                    admin: _admin,
+                  ),
                 if (_tab == 4)
                   EnvironmentKnowledge(
                     sessions: widget.sessions,

@@ -46,7 +46,11 @@ export const IAM_POLICIES: readonly IamPolicy[] = [
   {
     name: 'workspace-members-can-read',
     effect: IAM_EFFECT.Allow,
-    actions: [IAM_ACTION.WorkspaceRead],
+    actions: [
+      IAM_ACTION.WorkspaceRead,
+      IAM_ACTION.ScheduleRead,
+      IAM_ACTION.GeneralTestRead,
+    ],
     resourceType: IAM_RESOURCE_TYPE.Workspace,
     roles: [...administrators, IAM_ROLE.Member],
   },
@@ -79,6 +83,8 @@ export const IAM_POLICIES: readonly IamPolicy[] = [
     roles: [IAM_ROLE.Admin],
   },
   ...[
+    IAM_ACTION.ScheduleManage,
+    IAM_ACTION.CandidateReview,
     IAM_ACTION.WorkspaceDelete,
     IAM_ACTION.MembersManage,
     IAM_ACTION.InvitationsManage,

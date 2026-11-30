@@ -27,7 +27,7 @@ function feedbackDue(maximum: string): string {
     AND (feedback_next_attempt_at IS NULL OR feedback_next_attempt_at <= now()))
     OR (feedback_status = 'sending' AND feedback_lease_expires_at <= now()))`;
 
-  return `((ended_at IS NULL AND feedback_phase = 'progress' AND ${retry})
+  return `(kind IN ('issue_reproduction','pr_verification')) AND ((ended_at IS NULL AND feedback_phase = 'progress' AND ${retry})
     OR (ended_at IS NOT NULL AND (
       (feedback_phase = 'progress' AND (feedback_status <> 'sending' OR feedback_lease_expires_at <= now()))
       OR (feedback_phase = 'final' AND ${retry}))))`;

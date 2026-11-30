@@ -1,3 +1,4 @@
+import { GeneralTestingPage } from '../../general-testing/general-testing';
 import { EnvironmentKnowledge } from './environment-knowledge';
 import { SelectField } from '../../../shared/select-field';
 import { Component, inject, input, OnInit, signal } from '@angular/core';
@@ -27,6 +28,7 @@ import {
     WorkspaceSidePanel,
     WorkspaceGithubSettings,
     EnvironmentKnowledge,
+    GeneralTestingPage,
   ],
   styleUrl: './workspace-manager.css',
   template: `
@@ -203,6 +205,15 @@ import {
             }
           </div>
         </section>
+        @if (tab() === 'testing') {
+          <section
+            role="tabpanel"
+            id="workspace-settings-testing"
+            aria-labelledby="workspace-settings-tab-testing"
+          >
+            <app-general-testing />
+          </section>
+        }
         @if (tab() === 'knowledge') {
           <section
             role="tabpanel"

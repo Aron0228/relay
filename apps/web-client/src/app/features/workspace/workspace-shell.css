@@ -163,6 +163,9 @@ button:disabled {
   border-radius: var(--radius-small);
   background: var(--color-content);
 }
+.page-content {
+  padding-top: var(--space-medium);
+}
 h1 {
   margin: 0;
   font-size: 32px;

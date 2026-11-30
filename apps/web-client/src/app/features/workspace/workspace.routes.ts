@@ -62,6 +62,13 @@ export const routes: Routes = [
         loadChildren: () => import('../workers/workers.routes').then((module) => module.routes),
       },
       {
+        path: 'general-tests',
+        title: 'General tests · Relay',
+        data: { pageTitle: 'General tests' },
+        loadComponent: () =>
+          import('../general-testing/general-testing').then((module) => module.GeneralTestingPage),
+      },
+      {
         path: 'runs',
         loadChildren: () => import('../runs/runs.routes').then((module) => module.routes),
       },

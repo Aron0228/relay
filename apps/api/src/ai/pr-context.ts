@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/naming-convention -- Chat Completions protocol uses snake_case. */
+import {AgentContext} from './agent-context';
 import {z} from 'zod';
 import {AiProvider, ChatMessage, TokenUsage} from './types';
 import {positiveInteger} from './config';
@@ -88,6 +89,11 @@ export async function collectPrContext(
     reportedRequests: 0,
     unreportedRequests: 0,
   };
+  const context = new AgentContext({
+    preserveLatestObservation: false,
+    instruction:
+      'These are captured GitHub source excerpts, not browser observations. Re-read a source with readSource if omitted details are necessary. Cite its original source ID and disclose truncated or uncertain context.',
+  });
   const read = new Set<string>();
   const maxTurns = positiveInteger('AI_PR_CONTEXT_MAX_TURNS', 8);
   const maxCalls = positiveInteger('AI_PR_CONTEXT_MAX_TOOL_CALLS', 12);
@@ -95,6 +101,17 @@ export async function collectPrContext(
 
   for (let turn = 1; turn <= maxTurns; turn++) {
     signal.throwIfAborted();
+    const compacted = context.compact(
+      messages,
+      Math.min(90000, context.threshold),
+    );
+    if (compacted)
+      console.info('[PR verification] Context compacted', {
+        taskId,
+        turn,
+        ...compacted,
+      });
+
     if (JSON.stringify(messages).length > 90000)
       throw new Error('PR context size limit reached');
     console.info('[PR verification] Context AI request started', {

@@ -1,7 +1,8 @@
+import { RunMetrics } from './components/run-metrics';
 import { RunKnowledge } from './components/run-knowledge';
 import { Component, DestroyRef, inject, OnInit, signal, computed } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { DatePipe, DecimalPipe } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { WorkspaceService } from '../workspace/workspace.service';
 import { ExecutionService } from './execution.service';
 import { Run, RunEvent, RunResult, isActive } from './execution.models';
@@ -15,7 +16,7 @@ import { ActivityTimeline } from './components/activity-timeline';
     RunKnowledge,
     RouterLink,
     DatePipe,
-    DecimalPipe,
+    RunMetrics,
     RunMedia,
     RunStatusBadge,
     ActivityTimeline,
@@ -49,23 +50,13 @@ import { ActivityTimeline } from './components/activity-timeline';
           <a [routerLink]="['/runs', current.id]">View the completed run</a>
         </p>
       }
-      <div class="run-metrics" aria-live="polite">
-        <span
-          >Failed tool calls: <strong>{{ metrics().failedToolCalls | number }}</strong></span
-        >
-        <span
-          >Tokens used:
-          <strong>{{
-            metrics().tokens === null ? 'Unavailable' : (metrics().tokens | number)
-          }}</strong
-          >{{ metrics().partial ? ' (partial)' : '' }}</span
-        >
-        @if (metrics().tokens !== null) {
-          <span class="muted"
-            >Input: {{ metrics().input | number }} · Output: {{ metrics().output | number }}</span
-          >
-        }
-      </div>
+      <app-run-metrics
+        [failedToolCalls]="metrics().failedToolCalls"
+        [totalTokens]="metrics().tokens"
+        [inputTokens]="metrics().input"
+        [outputTokens]="metrics().output"
+        [partial]="metrics().partial"
+      />
       <div class="detail-grid">
         <app-run-media [run]="current" />
         <section class="panel">

@@ -423,6 +423,7 @@ export class WorkspaceService {
         ...environment.toJSON(),
         id: environment.id,
         name: environment.name,
+        repositoryId: environment.repositoryId,
         baseUrl: environmentTarget(environment),
       };
     } catch {

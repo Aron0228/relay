@@ -22,3 +22,8 @@ export * from './github-command-reply.service';
 export * from './environment-knowledge.service';
 export * from './knowledge-patch.service';
 export * from './iam-authorization.service';
+export * from './test-schedule.service';
+export * from './general-test-scheduler.service';
+export * from './general-testing.service';
+export * from './issue-candidate.service';
+export * from './issue-publication.service';
