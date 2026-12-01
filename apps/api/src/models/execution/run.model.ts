@@ -3,6 +3,9 @@ import {Task} from './task.model';
 import {belongsTo, Entity, model, property} from '@loopback/repository';
 
 export const RUN_STAGE = {
+  GeneralPlanning: 'general_planning',
+  GeneralDiscovery: 'general_discovery',
+  CandidateVerification: 'candidate_verification',
   FixVerification: 'fix_verification',
   Reproduction: 'reproduction',
   StepVerification: 'step_verification',

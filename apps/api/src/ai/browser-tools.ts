@@ -1,6 +1,7 @@
 import {z} from 'zod';
+import {randomUUID} from 'node:crypto';
 import {PlaywrightInterface} from '../workers/playwright.interface';
-import {approvedUrl} from './config';
+import {approvedUrl, positiveInteger} from './config';
 import {AgentConclusion, AgentTool, AGENT_ACTIVITY_KIND} from './types';
 
 const locatorSchema = z
@@ -69,6 +70,16 @@ const tools = {
       })
       .strict(),
   },
+  browserScreenshot: {
+    description:
+      'Inspect the current viewport ONLY to answer a specific visual question that ARIA cannot resolve, such as overlap, clipping, unreadable contrast or an apparent inconsistency with previously observed UI. Supply the question and relevant ARIA context. Do not routinely screenshot pages or infer a design system from ARIA alone. Never combine browserScreenshot and finish in the same response; inspect the returned image in the next turn first. After viewing, report concrete visual observations with reportProgress and cite this evidence ID; do not invent requirements from appearance.',
+    schema: z
+      .object({
+        question: z.string().trim().min(10).max(500),
+        ariaContext: z.string().trim().min(10).max(1000),
+      })
+      .strict(),
+  },
   browserSnapshot: {
     description: 'Inspect the current URL and accessibility tree.',
     schema: z.object({}).strict(),
@@ -112,6 +123,7 @@ export const BROWSER_TOOLS: AgentTool[] = Object.entries(tools).map(
 );
 
 export interface BrowserToolOutput {
+  screenshot?: {url: string; detail: 'high'; file: string; question: string};
   verification?: unknown;
   knowledge?: unknown;
   patch?: unknown;
@@ -122,6 +134,17 @@ export interface BrowserToolOutput {
 }
 
 export class BrowserTools {
+  private readonly visionEnabled = process.env.AI_VISION_ENABLED === 'true';
+  private readonly screenshotLimit = positiveInteger(
+    'AI_MAX_SCREENSHOTS_PER_RUN',
+    3,
+  );
+  private screenshots = 0;
+
+  canScreenshot(): boolean {
+    return this.visionEnabled && this.screenshots < this.screenshotLimit;
+  }
+
   constructor(
     private browser: PlaywrightInterface,
     private origins: string[],
@@ -141,6 +164,22 @@ export class BrowserTools {
       case 'reportProgress':
         return {activity: tools.reportProgress.schema.parse(parsed)};
 
+      case 'browserScreenshot': {
+        if (!this.canScreenshot())
+          throw new Error(
+            'Screenshots are disabled or the per-run screenshot limit was reached',
+          );
+        const args = tools.browserScreenshot.schema.parse(parsed);
+        this.screenshots++;
+        const sourceEventId = randomUUID();
+        const screenshot = await this.browser.captureScreenshot(sourceEventId);
+
+        return {
+          sourceEventId,
+          screenshot: {...screenshot, question: args.question},
+          observation: `URL: ${screenshot.pageUrl}\nScreenshot captured for: ${args.question}\nARIA context: ${args.ariaContext}\nInspect the attached image; capture alone does not establish a bug.`,
+        };
+      }
       case 'browserSnapshot':
         tools.browserSnapshot.schema.parse(parsed);
 

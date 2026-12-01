@@ -1,3 +1,4 @@
+import {compactionReply} from './compaction-fixture';
 /* eslint-disable @typescript-eslint/naming-convention -- Chat Completions protocol fields. */
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {BrowserAgent} from '../../../ai/browser-agent';
@@ -61,6 +62,71 @@ describe('Browser agent', () => {
       'agent.tool_completed',
       expect.objectContaining({name: 'finish'}),
     );
+  });
+
+  it('compacts older snapshots during execution using model memory and charging its reported tokens', async () => {
+    vi.stubEnv('AI_COMPACT_THRESHOLD_CHARACTERS', '12000');
+    vi.stubEnv('AI_COMPACT_KEEP_TURNS', '1');
+    const {agent, browser, complete, emit} = fixture();
+    vi.mocked(browser.observe).mockResolvedValue('foo '.repeat(2000));
+    let calls = 0;
+    complete.mockImplementation(
+      async (_messages, _tools, _signal, required) => {
+        if (required === 'summarizeContext') return compactionReply();
+        return calls++ < 6 ? call('browserSnapshot') : call('finish', verdict);
+      },
+    );
+
+    const result = await agent.run(input, new AbortController().signal);
+
+    expect(result.stopReason).toBe('finished');
+    expect(complete.mock.calls.length).toBeGreaterThan(7);
+    expect(result.tokenUsage?.totalTokens).toBeGreaterThan(0);
+    expect(emit).toHaveBeenCalledWith(
+      'agent.context_compacted',
+      expect.objectContaining({archivedMessages: expect.any(Number)}),
+    );
+  });
+
+  it('reserves room for a final report instead of spending the remaining budget on browsing', async () => {
+    const {agent, complete} = fixture();
+    complete.mockResolvedValueOnce({
+      ...call('browserSnapshot'),
+      usage: {inputTokens: 39000, outputTokens: 1000, totalTokens: 40000},
+    });
+    const result = await agent.run(
+      {
+        ...input,
+        budget: {
+          maxTokens: 50000,
+          maxTurns: 15,
+          maxToolCalls: 30,
+          timeoutMs: 10000,
+        },
+      },
+      new AbortController().signal,
+    );
+
+    expect(result.stopReason).toBe('finished');
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(complete.mock.calls[1][1].map(tool => tool.function.name)).toEqual([
+      'finish',
+    ]);
+    expect(complete.mock.calls[1][3]).toBe('finish');
+    expect(result.tokenUsage?.unreportedRequests).toBe(1);
+  });
+
+  it('restricts a rejected finish report to correction without exposing more browsing tools', async () => {
+    const {agent, complete} = fixture();
+    complete.mockResolvedValueOnce(call('finish', {verdict: 'passed'}));
+    const result = await agent.run(input, new AbortController().signal);
+
+    expect(result.stopReason).toBe('finished');
+    expect(result.failedToolCalls).toBe(1);
+    expect(complete.mock.calls[1][1].map(tool => tool.function.name)).toEqual([
+      'finish',
+    ]);
+    expect(complete.mock.calls[1][3]).toBe('finish');
   });
 
   it('stops an agent that repeatedly calls tools at the configured cap', async () => {

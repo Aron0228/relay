@@ -165,3 +165,39 @@ it('retains provider-reported token usage', async () => {
     totalTokens: 150,
   });
 });
+
+it('encodes images as multimodal user content without exposing internal image fields', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [{message: {role: 'assistant', content: 'foo'}}],
+        }),
+      ),
+    );
+  vi.stubGlobal('fetch', fetchMock);
+  await new OpenAiCompatibleProvider().complete(
+    [
+      {
+        role: 'user',
+        content: 'Inspect overlap',
+        images: [{url: 'data:image/jpeg;base64,Zm9v', detail: 'high'}],
+      },
+    ],
+    [],
+    new AbortController().signal,
+  );
+  const request = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+
+  expect(request.messages[0]).toEqual({
+    role: 'user',
+    content: [
+      {type: 'text', text: 'Inspect overlap'},
+      {
+        type: 'image_url',
+        image_url: {url: 'data:image/jpeg;base64,Zm9v', detail: 'high'},
+      },
+    ],
+  });
+});

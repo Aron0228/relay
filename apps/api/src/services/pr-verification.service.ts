@@ -600,7 +600,7 @@ export class PrVerificationService {
         sources.push({
           id: `issue-${number}`,
           kind: 'issue',
-          url: task.sourceCommentUrl,
+          url: task.sourceCommentUrl!,
           content:
             'Linked issue could not be read. Treat its requirements as unknown.',
           truncated: true,

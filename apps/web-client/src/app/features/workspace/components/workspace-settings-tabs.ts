@@ -7,6 +7,7 @@ export const WORKSPACE_SETTINGS_TAB = {
   Environments: 'environments',
   Github: 'github',
   Knowledge: 'knowledge',
+  Testing: 'testing',
 } as const;
 export type WorkspaceSettingsTab =
   (typeof WORKSPACE_SETTINGS_TAB)[keyof typeof WORKSPACE_SETTINGS_TAB];
@@ -26,6 +27,7 @@ export class WorkspaceSettingsTabs {
     { id: WORKSPACE_SETTINGS_TAB.Environments, label: 'Environments' },
     { id: WORKSPACE_SETTINGS_TAB.Github, label: 'GitHub' },
     { id: WORKSPACE_SETTINGS_TAB.Knowledge, label: 'Knowledge' },
+    { id: WORKSPACE_SETTINGS_TAB.Testing, label: 'Testing' },
   ];
 
   protected select(value: string) {

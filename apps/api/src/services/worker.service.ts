@@ -516,6 +516,29 @@ export class WorkerService {
     }
   }
 
+  async screenshotPath(id: string, evidenceId: string): Promise<string> {
+    const evidence = await this.events.findOne({
+      where: {id: evidenceId, runId: id, type: 'agent.evidence'},
+    });
+    if (
+      evidence?.payload.screenshotFile !== `${id}/screenshots/${evidenceId}.jpg`
+    )
+      throw new HttpErrors.NotFound('Screenshot not found');
+    const file = path.join(
+      this.videoDirectory,
+      id,
+      'screenshots',
+      `${evidenceId}.jpg`,
+    );
+    try {
+      await access(file);
+    } catch {
+      throw new HttpErrors.NotFound('Screenshot not found');
+    }
+
+    return file;
+  }
+
   videoPath(id: string): string {
     return path.join(this.videoDirectory, id, 'session.webm');
   }
@@ -1238,7 +1261,11 @@ export class WorkerService {
             agentResult.summary = result.error ?? `Run ${result.status}`;
           }
 
-          if (run.taskId) {
+          if (
+            run.taskId &&
+            (await this.tasks.findById(run.taskId, undefined, options)).kind !==
+              'general_testing'
+          ) {
             agentResult = await this.reproductionResults.complete(
               run,
               result,
@@ -1251,15 +1278,21 @@ export class WorkerService {
             {
               runId: id,
               type:
-                run.stage === RUN_STAGE.FixVerification
-                  ? RUN_RESULT_TYPE.FixVerification
-                  : run.stage === RUN_STAGE.Critic
-                    ? RUN_RESULT_TYPE.Critic
-                    : run.stage === RUN_STAGE.StepVerification
-                      ? RUN_RESULT_TYPE.StepVerification
-                      : run.taskId
-                        ? RUN_RESULT_TYPE.IssueReproduction
-                        : RUN_RESULT_TYPE.BrowserTest,
+                run.stage === RUN_STAGE.GeneralPlanning
+                  ? RUN_RESULT_TYPE.GeneralPlanning
+                  : run.stage === RUN_STAGE.GeneralDiscovery
+                    ? RUN_RESULT_TYPE.GeneralDiscovery
+                    : run.stage === RUN_STAGE.CandidateVerification
+                      ? RUN_RESULT_TYPE.CandidateVerification
+                      : run.stage === RUN_STAGE.FixVerification
+                        ? RUN_RESULT_TYPE.FixVerification
+                        : run.stage === RUN_STAGE.Critic
+                          ? RUN_RESULT_TYPE.Critic
+                          : run.stage === RUN_STAGE.StepVerification
+                            ? RUN_RESULT_TYPE.StepVerification
+                            : run.taskId
+                              ? RUN_RESULT_TYPE.IssueReproduction
+                              : RUN_RESULT_TYPE.BrowserTest,
               status: agentResult.verdict,
               confidence: agentResult.confidence,
               result: agentResult,

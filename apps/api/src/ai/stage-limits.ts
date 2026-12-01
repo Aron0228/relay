@@ -12,7 +12,7 @@ export function stageLimits(input: AgentInput) {
           ? 'AI_REPRODUCTION'
           : 'AI';
 
-  return {
+  const configured = {
     maxTurns: positiveInteger(
       `${prefix}_MAX_TURNS`,
       positiveInteger('AI_MAX_TURNS', 20),
@@ -27,4 +27,15 @@ export function stageLimits(input: AgentInput) {
         positiveInteger('AI_RUN_TIMEOUT_SECONDS', 180),
       ) * 1000,
   };
+
+  return input.budget
+    ? {
+        maxTurns: Math.min(configured.maxTurns, input.budget.maxTurns),
+        maxToolCalls: Math.min(
+          configured.maxToolCalls,
+          input.budget.maxToolCalls,
+        ),
+        timeoutMs: Math.min(configured.timeoutMs, input.budget.timeoutMs),
+      }
+    : configured;
 }

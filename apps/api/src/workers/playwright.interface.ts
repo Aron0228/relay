@@ -1,3 +1,5 @@
+import {mkdir} from 'node:fs/promises';
+import path from 'node:path';
 import {allowedOrigins, isApprovedOrigin} from '../ai/config';
 import {
   Browser,
@@ -160,6 +162,25 @@ export class PlaywrightInterface {
 
   async text(selector: string | BrowserLocator): Promise<string> {
     return this.locator(selector).innerText();
+  }
+
+  async captureScreenshot(id: string) {
+    const directory = path.join(this.input.videoDirectory, 'screenshots');
+    await mkdir(directory, {recursive: true});
+    const file = path.join(directory, `${id}.jpg`);
+    const buffer = await this.getPage().screenshot({
+      path: file,
+      type: 'jpeg',
+      quality: 70,
+      fullPage: false,
+    });
+
+    return {
+      url: `data:image/jpeg;base64,${buffer.toString('base64')}`,
+      detail: 'high' as const,
+      file: `${this.input.runId}/screenshots/${id}.jpg`,
+      pageUrl: this.getPage().url(),
+    };
   }
 
   async snapshot(): Promise<string> {

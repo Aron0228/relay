@@ -1,3 +1,4 @@
+import { ActionRow } from '../../shared/layout';
 import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -8,7 +9,7 @@ import { StartRun } from '../execution/components/start-run';
 
 @Component({
   selector: 'app-runs',
-  imports: [RouterLink, DatePipe, RunStatusBadge, StartRun],
+  imports: [RouterLink, DatePipe, RunStatusBadge, StartRun, ActionRow],
   styleUrl: '../execution/execution.css',
   template: `
     <div class="toolbar">
@@ -17,7 +18,11 @@ import { StartRun } from '../execution/components/start-run';
         aria-label="Search runs"
         placeholder="Search by test goal or run ID…"
         (input)="search($event)"
-      /><app-start-run />
+      />
+      <app-action-row>
+        <a class="button" routerLink="/general-tests">General tests and schedules</a>
+        <app-start-run />
+      </app-action-row>
     </div>
     @if (error()) {
       <p class="error" role="alert">{{ error() }} <button (click)="load()">Retry</button></p>
