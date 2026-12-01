@@ -78,7 +78,7 @@ it('renders distinct failure and conclusive indicators and generates for the sel
   expect(request).toHaveBeenCalledWith(
     'POST',
     '/workspaces/workspace/dashboard/insights',
-    expect.objectContaining({ environmentId: 'foo', days: 7 }),
+    expect.objectContaining({ environmentId: 'foo', days: 1 }),
   );
   fixture.destroy();
 });

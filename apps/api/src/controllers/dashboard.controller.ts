@@ -19,7 +19,9 @@ export class DashboardController {
     @param.path.string('workspaceId', {schema: {format: 'uuid'}})
     workspaceId: string,
     @inject(SecurityBindings.USER) user: UserProfile,
-    @param.query.number('days', {schema: {type: 'integer', enum: [7, 30, 90]}})
+    @param.query.number('days', {
+      schema: {type: 'integer', enum: [1, 7, 30, 90]},
+    })
     days = 7,
     @param.query.string('environmentId', {schema: {format: 'uuid'}})
     environmentId?: string,

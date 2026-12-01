@@ -33,7 +33,7 @@ class _DashboardPageState extends State<DashboardPage> {
   List<Map<String, dynamic>> _environments = [], _insights = [];
   Map<String, dynamic>? _snapshot;
   String? _environmentId, _error;
-  int _days = 7, _version = 0;
+  int _days = 1, _version = 0;
   bool _loading = true, _generating = false;
   Timer? _timer;
 
@@ -215,10 +215,12 @@ class _DashboardPageState extends State<DashboardPage> {
           initialValue: _days,
           decoration: const InputDecoration(labelText: 'Period'),
           items: [
-            for (final days in [7, 30, 90])
+            for (final days in [1, 7, 30, 90])
               DropdownMenuItem(
                 value: days,
-                child: Text('Last $days complete days'),
+                child: Text(
+                  days == 1 ? 'Last complete day' : 'Last $days complete days',
+                ),
               ),
           ],
           onChanged: (value) {

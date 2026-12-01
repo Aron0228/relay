@@ -254,6 +254,21 @@ describe('Daily dashboard and sourced insights (acceptance)', () => {
     expect(same.totals.runs).toBe(2);
   });
 
+  it('supports a single complete UTC day with the preceding day as baseline', async () => {
+    const response = await client
+      .get(base())
+      .set('Authorization', `Bearer ${finnToken}`)
+      .query({days: 1, environmentId})
+      .expect(200);
+
+    expect(response.body.days).toHaveLength(1);
+    expect(response.body.totals.runs).toBe(2);
+    expect(response.body.previous.runs).toBe(0);
+    expect(
+      Date.parse(response.body.until) - Date.parse(response.body.since),
+    ).toBe(86400000);
+  });
+
   it('rejects foreign environments, workspace access and member publication', async () => {
     await client
       .get(base())
@@ -314,6 +329,9 @@ describe('Daily dashboard and sourced insights (acceptance)', () => {
     );
     const refreshed = await metrics.read(workspaceId, finnId, 7, environmentId);
     expect(refreshed.totals.runs).toBe(3);
+    expect(
+      (await metrics.read(workspaceId, finnId, 1, environmentId)).previous.runs,
+    ).toBe(1);
     expect(
       (await insights.detail(workspaceId, finnId, again.id)).snapshot.totals
         .runs,

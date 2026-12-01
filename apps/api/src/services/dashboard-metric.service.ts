@@ -206,7 +206,7 @@ export class DashboardMetricService {
       IAM_ACTION.WorkspaceRead,
     );
     z.object({
-      days: z.union([z.literal(7), z.literal(30), z.literal(90)]),
+      days: z.union([z.literal(1), z.literal(7), z.literal(30), z.literal(90)]),
       environmentId: z.uuid().optional(),
     }).parse({days, environmentId});
     if (environmentId) {

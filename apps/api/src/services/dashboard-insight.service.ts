@@ -68,7 +68,9 @@ interface InsightRow {
 const generateSchema = z
   .object({
     environmentId: z.uuid(),
-    days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(7),
+    days: z
+      .union([z.literal(1), z.literal(7), z.literal(30), z.literal(90)])
+      .default(7),
     requestId: z.uuid(),
   })
   .strict();
@@ -232,7 +234,7 @@ export class DashboardInsightService {
     const parsed = generateSchema.safeParse(body);
     if (!parsed.success)
       throw new HttpErrors.UnprocessableEntity(
-        'Provide an environment, a 7/30/90 day period and a request ID',
+        'Provide an environment, a 1/7/30/90 day period and a request ID',
       );
     const input = parsed.data;
     const snapshot = await this.metrics.read(

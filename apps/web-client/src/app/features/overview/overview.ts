@@ -38,7 +38,7 @@ export class OverviewPage implements OnDestroy {
   protected readonly snapshot = signal<DashboardSnapshot | null>(null);
   protected readonly insights = signal<DashboardInsight[]>([]);
   protected readonly environmentId = signal('');
-  protected readonly days = signal(7);
+  protected readonly days = signal(1);
   protected readonly loading = signal(false);
   protected readonly generating = signal(false);
   protected readonly error = signal('');

@@ -51,7 +51,9 @@ export const ASSISTANT_TOOL_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
   [ASSISTANT_TOOL.Dashboard]: z
     .object({
       environmentId: scope.environmentId,
-      days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(7),
+      days: z
+        .union([z.literal(1), z.literal(7), z.literal(30), z.literal(90)])
+        .default(7),
     })
     .strict(),
   [ASSISTANT_TOOL.Knowledge]: z
@@ -68,7 +70,7 @@ export const ASSISTANT_TOOL_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
 };
 const descriptions: Record<string, string> = {
   [ASSISTANT_TOOL.Dashboard]:
-    'Read stored daily UTC dashboard aggregates for the last 7, 30 or 90 complete days and the preceding equal period. Today and planning runs are excluded. These are run-level indicators, not measured accuracy.',
+    'Read stored daily UTC dashboard aggregates for the last 1, 7, 30 or 90 complete days and the preceding equal period. Today and planning runs are excluded. These are run-level indicators, not measured accuracy.',
   [ASSISTANT_TOOL.Environments]:
     'List up to 50 environments in the current workspace.',
   [ASSISTANT_TOOL.Runs]:

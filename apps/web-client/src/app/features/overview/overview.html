@@ -22,6 +22,7 @@
           [ngModel]="days()"
           (ngModelChange)="selectDays($event)"
         >
+          <option [ngValue]="1">Last complete day</option>
           <option [ngValue]="7">Last 7 days</option>
           <option [ngValue]="30">Last 30 days</option>
           <option [ngValue]="90">Last 90 days</option>
