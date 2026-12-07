@@ -85,7 +85,6 @@ describe('GitHub App connections', () => {
       'GITHUB_APP_PRIVATE_KEY',
       privateKey.export({type: 'pkcs8', format: 'pem'}).toString(),
     );
-    vi.stubEnv('AI_ALLOWED_ORIGINS', 'https://academybugs.com');
     vi.stubGlobal('fetch', fetchMock);
     ({app, client} = await setupApplication());
     github = await app.get('services.GithubAppService');
@@ -567,15 +566,26 @@ describe('GitHub App connections', () => {
         targetUrl: 'https://evil.example',
       })
       .expect(422);
-    await environments.updateById(environmentId, {
-      baseUrl: 'https://evil.example',
-    });
     await expect(
-      connections.resolveTarget(repositoryId, workspaceId),
+      connections.resolveTarget(
+        repositoryId,
+        workspaceId,
+        environmentId,
+        'https://evil.example',
+      ),
     ).rejects.toMatchObject({statusCode: 422});
     await environments.updateById(environmentId, {
-      baseUrl: 'https://academybugs.com/',
+      baseUrl: 'https://preview.example.com/',
     });
+    try {
+      await expect(
+        connections.resolveTarget(repositoryId, workspaceId),
+      ).resolves.toMatchObject({targetUrl: 'https://preview.example.com/'});
+    } finally {
+      await environments.updateById(environmentId, {
+        baseUrl: 'https://academybugs.com/',
+      });
+    }
   });
 
   it('reads issues and creates comments with a cached server-only installation token', async () => {

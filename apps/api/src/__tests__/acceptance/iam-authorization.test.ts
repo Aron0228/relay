@@ -2,6 +2,7 @@ import {
   AuthorizationDecision,
   getAuthorizationMetadata,
 } from '@loopback/authorization';
+import type {ParameterObject, ReferenceObject} from '@loopback/rest';
 import {
   IAM_ACTION,
   IAM_AUTHORIZER_BINDING_KEY,
@@ -77,7 +78,6 @@ describe('IAM authorization (acceptance)', () => {
   let jakeMembershipId: string;
 
   beforeAll(async () => {
-    vi.stubEnv('AI_ALLOWED_ORIGINS', 'https://example.com');
     ({app, client} = await setupApplication());
     users = await app.get('repositories.UserRepository');
     workspaces = await app.get('repositories.WorkspaceRepository');
@@ -242,7 +242,6 @@ describe('IAM authorization (acceptance)', () => {
       if (userIds.length) await users.deleteAll({id: {inq: userIds}});
     } finally {
       await app?.stop();
-      vi.unstubAllEnvs();
     }
   });
 
@@ -347,8 +346,17 @@ describe('IAM authorization (acceptance)', () => {
             'Authorization',
             `Bearer ${tokens[0]}`,
           );
-          if (path === '/api/issues' || path === '/api/pull-requests')
+          if (
+            operation.parameters?.some(
+              (parameter: ParameterObject | ReferenceObject) =>
+                'in' in parameter &&
+                parameter.in === 'query' &&
+                parameter.name === 'workspaceId' &&
+                parameter.required,
+            )
+          ) {
             request.query({workspaceId: workspaceIds[0]});
+          }
           if (method === 'post' || method === 'patch') {
             if (path.endsWith('/avatar'))
               request.set('Content-Type', 'image/png').send(Buffer.from('foo'));

@@ -1,0 +1,118 @@
+.index-mobile {
+  display: none;
+}
+
+.index-refresh {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--color-muted);
+  background: transparent;
+  border: 0;
+}
+
+.index-refresh:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.index-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+}
+
+@media (max-width: 700px) {
+  .index-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .index-list {
+    border: 0;
+    border-radius: 0;
+    overflow: visible;
+  }
+
+  .index-list .index-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    padding: 12px 0;
+    min-height: 44px;
+  }
+
+  .index-list .index-row:not(:last-child) {
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .index-list .index-row > .index-info {
+    display: grid;
+    gap: 4px;
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .index-list .index-row strong {
+    margin: 0;
+    font-size: 0.9375rem;
+    line-height: 1.35;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .index-meta {
+    color: var(--color-muted);
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+
+  .index-list .index-chevron {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    justify-self: end;
+    color: var(--color-muted);
+  }
+
+  .index-list .index-status {
+    grid-column: 1;
+    margin-top: 2px;
+    min-width: 0;
+  }
+
+  .index-empty {
+    padding: 12px 0;
+    text-align: start;
+  }
+
+  .index-desktop {
+    display: none;
+  }
+
+  .index-mobile {
+    display: initial;
+  }
+}
+
+.index-clear {
+  margin-inline-start: 8px;
+}
+
+@media (max-width: 700px) {
+  .index-clear {
+    display: flex;
+    margin: 6px 0 0;
+    min-height: 44px;
+    padding-inline: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-primary);
+  }
+}

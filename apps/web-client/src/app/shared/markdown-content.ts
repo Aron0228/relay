@@ -82,11 +82,13 @@ export class MarkdownContent {
   readonly content = input.required<string>();
   readonly allowImages = input(true);
   readonly baseUrl = input.required<string>();
+
   protected readonly html = computed(() => {
     const base = this.baseUrl();
     const url = (href: string, image = false) => {
       try {
         const resolved = new URL(href, base);
+
         return (image ? ['https:', 'http:'] : ['https:', 'http:', 'mailto:']).includes(
           resolved.protocol,
         )
@@ -97,17 +99,22 @@ export class MarkdownContent {
       }
     };
     const renderer = new Renderer();
+
     renderer.html = ({ text }) => escapeHtml(text);
     renderer.link = function ({ href, tokens }) {
       const target = url(href);
+
       const text = this.parser.parseInline(tokens);
+
       return target
         ? `<a href="${target}" target="_blank" rel="noopener noreferrer">${text}</a>`
         : text;
     };
     renderer.image = ({ href, text }) => {
       if (!this.allowImages()) return escapeHtml(text);
+
       const source = url(href, true);
+
       return source
         ? `<img src="${source}" alt="${escapeHtml(text)}" loading="lazy">`
         : escapeHtml(text);

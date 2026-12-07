@@ -6,6 +6,7 @@ import { consumeIssueUrl, rememberIssueUrl } from './return-url';
 export const sessionGuard: CanActivateFn = async (_route, state) => {
   const sessions = inject(SessionService);
   const router = inject(Router);
+
   const profile = await sessions.restore();
 
   if (!profile) rememberIssueUrl(state.url);
@@ -16,6 +17,7 @@ export const sessionGuard: CanActivateFn = async (_route, state) => {
 export const guestGuard: CanActivateFn = async () => {
   const sessions = inject(SessionService);
   const router = inject(Router);
+
   const profile = await sessions.restore();
 
   return profile ? router.parseUrl(consumeIssueUrl() ?? '/workspaces') : true;

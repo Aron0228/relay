@@ -10,6 +10,7 @@ import 'workspace_side_panel.dart';
 class WorkspaceGithubSettings extends StatefulWidget {
   const WorkspaceGithubSettings({
     super.key,
+    this.mobile = false,
     required this.sessions,
     required this.workspaceId,
     required this.admin,
@@ -18,7 +19,7 @@ class WorkspaceGithubSettings extends StatefulWidget {
   });
   final SessionService sessions;
   final String workspaceId;
-  final bool admin;
+  final bool admin, mobile;
   final WorkspaceApi? api;
   final Future<bool> Function(Uri)? openUrl;
 
@@ -197,7 +198,7 @@ class _WorkspaceGithubSettingsState extends State<WorkspaceGithubSettings>
   }
 
   Widget _heading(String title, String description, Widget? action) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 24),
+    padding: EdgeInsets.symmetric(vertical: widget.mobile ? 10 : 24),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -206,11 +207,15 @@ class _WorkspaceGithubSettingsState extends State<WorkspaceGithubSettings>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(title, style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 8),
-              Text(
-                description,
-                style: const TextStyle(color: RelayTokens.muted, fontSize: 13),
-              ),
+              if (description.isNotEmpty) const SizedBox(height: 5),
+              if (description.isNotEmpty)
+                Text(
+                  description,
+                  style: const TextStyle(
+                    color: RelayTokens.muted,
+                    fontSize: 13,
+                  ),
+                ),
             ],
           ),
         ),
@@ -227,7 +232,7 @@ class _WorkspaceGithubSettingsState extends State<WorkspaceGithubSettings>
       if (_error != null)
         Text(_error!, style: const TextStyle(color: RelayTokens.error)),
       _heading(
-        'GitHub',
+        widget.mobile ? 'Integration' : 'GitHub',
         'Connect repositories to an approved test environment.',
         widget.admin
             ? FilledButton(
@@ -238,7 +243,7 @@ class _WorkspaceGithubSettingsState extends State<WorkspaceGithubSettings>
       ),
       if (widget.admin)
         Padding(
-          padding: const EdgeInsets.only(bottom: 24),
+          padding: EdgeInsets.only(bottom: widget.mobile ? 12 : 24),
           child: Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -254,7 +259,8 @@ class _WorkspaceGithubSettingsState extends State<WorkspaceGithubSettings>
             ],
           ),
         ),
-      if (_installations.isEmpty)
+      if (widget.mobile) _heading('Installations', '', null),
+      if (!_busy && _installations.isEmpty)
         const Text('No GitHub installation connected.'),
       for (final installation in _installations)
         Column(
@@ -264,8 +270,35 @@ class _WorkspaceGithubSettingsState extends State<WorkspaceGithubSettings>
               contentPadding: EdgeInsets.zero,
               title: Text(installation['accountLogin'] as String),
               subtitle: Text('Installation #${installation['githubId']}'),
+              trailing: widget.mobile && widget.admin
+                  ? PopupMenuButton<String>(
+                      tooltip: 'Installation options',
+                      enabled: !_busy,
+                      onSelected: (action) {
+                        final id = installation['id'] as String;
+                        if (action == 'manage') {
+                          _openGithub(id);
+                        } else {
+                          _disconnect('installations', id);
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: 'manage',
+                          child: Text('Manage on GitHub'),
+                        ),
+                        PopupMenuItem(
+                          value: 'disconnect',
+                          child: Text(
+                            'Disconnect',
+                            style: TextStyle(color: RelayTokens.error),
+                          ),
+                        ),
+                      ],
+                    )
+                  : null,
             ),
-            if (widget.admin)
+            if (widget.admin && !widget.mobile)
               Wrap(
                 spacing: 12,
                 runSpacing: 12,
@@ -287,7 +320,10 @@ class _WorkspaceGithubSettingsState extends State<WorkspaceGithubSettings>
                   ),
                 ],
               ),
-            const SizedBox(height: 16),
+            if (widget.mobile)
+              const Divider(height: 1, color: RelayTokens.border)
+            else
+              const SizedBox(height: 16),
           ],
         ),
       _heading(
@@ -304,7 +340,7 @@ class _WorkspaceGithubSettingsState extends State<WorkspaceGithubSettings>
       ),
       if (widget.admin && _environments.isEmpty)
         const Text(
-          'Connect a repository, then configure its environments in the Environments tab.',
+          'Connect a repository, then configure its test environments.',
         ),
       if (_repositories.isEmpty) const Text('No repository configured.'),
       for (final repository in _repositories)

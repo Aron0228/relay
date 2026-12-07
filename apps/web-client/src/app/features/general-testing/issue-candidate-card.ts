@@ -143,10 +143,13 @@ export class IssueCandidateCard implements OnInit {
   readonly busy = input(false);
   readonly complete = input(false);
   readonly decision = output<{ accept: boolean; title: string; description: string }>();
+
   protected title = '';
   protected description = '';
+
   ngOnInit() {
     this.title = this.candidate().title;
+
     this.description = this.candidate().description;
   }
 }

@@ -48,6 +48,7 @@ describe('Workspace access and lifecycle', () => {
       const user = await users.create({
         githubId: randomInt(1_000_000_000, 2_000_000_000),
         username: name,
+        avatarUrl: name === 'Finn' ? 'https://avatars.githubusercontent.com/u/123' : null,
         verifiedEmails: [`${name.replace(' ', '').toLowerCase()}@ooo.example`],
       });
       const session = await sessions.create(user);
@@ -235,9 +236,22 @@ describe('Workspace access and lifecycle', () => {
       role: 'admin',
     });
 
-    const listed = await service.listMembers(workspace.id, jake.id);
+    const membersPath = `/api/workspaces/${workspace.id}/members`;
+    await client
+      .get(membersPath)
+      .set('Authorization', `Bearer ${iceToken}`)
+      .expect(404);
+    const response = await client
+      .get(membersPath)
+      .set('Authorization', `Bearer ${jakeToken}`)
+      .expect(200);
+    const listed = response.body as Awaited<ReturnType<WorkspaceService['listMembers']>>;
     expect(listed.find(member => member.userId === finn.id)).toMatchObject({
       isOwner: true,
+      avatarUrl: finn.avatarUrl,
+    });
+    expect(listed.find(member => member.userId === jake.id)).toMatchObject({
+      avatarUrl: null,
     });
     expect(await service.requireMember(workspace.id, finn.id)).toMatchObject({
       isOwner: true,
@@ -383,6 +397,17 @@ describe('Workspace access and lifecycle', () => {
       name: 'Candy Shop',
       baseUrl: 'https://academybugs.com/',
     });
+    const preview = await service.saveEnvironment(workspace.id, finn.id, {
+      name: 'Preview',
+      baseUrl: 'https://preview.example.com/shop',
+      allowedOrigins: ['https://*.previews.example.com'],
+    });
+    expect(
+      await service.environment(workspace.id, finn.id, preview.id),
+    ).toMatchObject({
+      baseUrl: 'https://preview.example.com/shop',
+      allowedOrigins: ['https://*.previews.example.com'],
+    });
     await expect(
       service.saveEnvironment(workspace.id, jake.id, {
         name: 'No',
@@ -392,7 +417,7 @@ describe('Workspace access and lifecycle', () => {
     await expect(
       service.saveEnvironment(workspace.id, finn.id, {
         name: 'No',
-        baseUrl: 'http://unapproved.example/',
+        baseUrl: 'file:///shop',
       }),
     ).rejects.toMatchObject({statusCode: 400});
     await expect(

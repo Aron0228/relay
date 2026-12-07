@@ -7,7 +7,7 @@ import { WorkspaceService } from '../workspace.service';
   template: `@if (source()) {
       <img
         [src]="source()"
-        crossorigin="use-credentials"
+        [attr.crossorigin]="publicImage() ? null : 'use-credentials'"
         alt=""
         referrerpolicy="no-referrer"
         (error)="failed.set(true)"
@@ -25,7 +25,7 @@ import { WorkspaceService } from '../workspace.service';
       flex-shrink: 0;
       align-items: center;
       justify-content: center;
-      border-radius: 8px;
+      border-radius: var(--avatar-radius, 8px);
       overflow: hidden;
       background: var(--color-selected);
     }
@@ -38,6 +38,7 @@ import { WorkspaceService } from '../workspace.service';
 })
 export class WorkspaceAvatar {
   private readonly workspaces = inject(WorkspaceService);
+
   protected readonly source = computed(() => this.workspaces.avatarSource(this.url()));
 
   constructor() {
@@ -49,5 +50,6 @@ export class WorkspaceAvatar {
 
   readonly name = input.required<string>();
   readonly url = input<string | null>();
+  readonly publicImage = input(false);
   readonly failed = signal(false);
 }

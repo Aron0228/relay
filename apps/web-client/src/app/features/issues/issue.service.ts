@@ -13,9 +13,11 @@ export class IssueService {
 
   list(search: string, before?: string, resource = 'issues') {
     const workspaceId = this.workspaces.active()?.id;
+
     if (!workspaceId) return Promise.resolve({ items: [] as IssueItem[], nextCursor: null });
 
     let params = new HttpParams().set('workspaceId', workspaceId);
+
     if (search.trim()) params = params.set('search', search.trim());
     if (before) params = params.set('before', before);
 
@@ -32,6 +34,7 @@ export class IssueService {
 
   get(id: string, taskId?: string, resource = 'issues') {
     const params = taskId ? new HttpParams().set('taskId', taskId) : undefined;
+
     return firstValueFrom(
       this.http.get<IssueDetail>(`${API_BASE_URL}/${resource}/${id}`, {
         params,

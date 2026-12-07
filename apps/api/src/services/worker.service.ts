@@ -6,7 +6,7 @@ import {IsolationLevel, repository} from '@loopback/repository';
 import {HttpErrors, Response} from '@loopback/rest';
 import {GithubConnectionService} from './github-connection.service';
 import {AgentInput, AgentResult, AGENT_VERDICT} from '../ai/types';
-import {approvedUrl, allowedOrigins} from '../ai/config';
+import {normalizeTargetUrl} from '../ai/config';
 import {agentPrompt} from '../ai/verification-prompt';
 import {reproductionInput} from '../ai/reproduction-input';
 import {stageLimits} from '../ai/stage-limits';
@@ -81,6 +81,9 @@ export class WorkerService {
   private readonly streams = new Set<() => void>();
   private readonly cancelChannel = `${this.queueName}:cancel`;
   private queue?: Queue<RunJob>;
+  private capacityMonitor?: Queue<RunJob>;
+  private queueHealth?: { checkedAt: number; state: Promise<'connected' | 'paused' | 'no-consumers' | 'unknown'> };
+
   private worker?: Worker<RunJob>;
   private publisher?: Redis;
   private subscriber?: Redis;
@@ -171,11 +174,11 @@ export class WorkerService {
       try {
         agentInput = {
           ...agentInput,
-          targetUrl: approvedUrl(agentInput.targetUrl, allowedOrigins()),
+          targetUrl: normalizeTargetUrl(agentInput.targetUrl),
         };
       } catch {
         throw new HttpErrors.BadRequest(
-          'The target URL must use an approved origin',
+          'Use a concrete HTTP(S) target URL without credentials',
         );
       }
     }
@@ -289,6 +292,68 @@ export class WorkerService {
       : [];
 
     return {items, nextCursor: hasMore ? items[items.length - 1].id : null};
+  }
+
+  async availability(workspaceId: string, userId: string) {
+    await this.authorization.assert(userId, IAM_ACTION.RunList, {
+      type: IAM_RESOURCE_TYPE.User,
+      id: userId,
+    });
+    await this.authorization.workspace(workspaceId, userId);
+
+    const [capacity, state] = await Promise.all([
+      this.capacity.snapshot(this.queueName, workspaceId),
+      this.getQueueHealth(),
+    ]);
+    return {...capacity, state};
+  }
+
+  private getQueueHealth() {
+    // This observes BullMQ consumers without creating one or exposing its Redis client list.
+    const now = Date.now();
+    if (!this.queueHealth || now - this.queueHealth.checkedAt >= 3000) {
+      this.queueHealth = {checkedAt: now, state: this.readQueueHealth()};
+    }
+    return this.queueHealth.state;
+  }
+
+  private async readQueueHealth(): Promise<'connected' | 'paused' | 'no-consumers' | 'unknown'> {
+    if (this.stopping) return 'unknown';
+    try {
+      if (!this.capacityMonitor) {
+        this.capacityMonitor = new Queue<RunJob>(this.queueName, {
+          connection: {
+            ...this.redisOptions(),
+            connectTimeout: 1500,
+            commandTimeout: 1500,
+            maxRetriesPerRequest: 0,
+            retryStrategy: () => undefined,
+          },
+        });
+        this.capacityMonitor.on('error', () => {});
+      }
+      const queue = this.capacityMonitor;
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const [paused, consumers] = await Promise.race([
+          Promise.all([queue.isPaused(), queue.getWorkers()]),
+          new Promise<never>((_, reject) => {
+            timeout = setTimeout(() => reject(new Error('Queue status timed out')), 1800);
+          }),
+        ]);
+        if (paused) return 'paused';
+        // Some managed Redis services return a sentinel rather than consumer records.
+        if (consumers.some(consumer => !consumer.rawname)) return 'unknown';
+        return consumers.length ? 'connected' : 'no-consumers';
+      } finally {
+        clearTimeout(timeout);
+      }
+    } catch {
+      const monitor = this.capacityMonitor;
+      this.capacityMonitor = undefined;
+      monitor?.disconnect().catch(() => undefined);
+      return 'unknown';
+    }
   }
 
   async getOwned(id: string, userId: string): Promise<Run> {
@@ -694,6 +759,7 @@ export class WorkerService {
     }
 
     await this.queue?.close();
+    await this.capacityMonitor?.disconnect();
     this.subscriber?.disconnect();
     this.publisher?.disconnect();
   }
@@ -980,9 +1046,6 @@ export class WorkerService {
       [],
       {
         stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
-        env: run.taskId
-          ? {...process.env, AI_ALLOWED_ORIGINS: new URL(exampleUrl).origin}
-          : process.env,
       },
     );
     let result: WorkerResult | undefined;

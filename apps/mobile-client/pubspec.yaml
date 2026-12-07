@@ -69,6 +69,7 @@ flutter:
 
   assets:
     - assets/github.svg
+    - assets/relay-icon.svg
 
   # To add assets to your application, add an assets section, like this:
   # assets:

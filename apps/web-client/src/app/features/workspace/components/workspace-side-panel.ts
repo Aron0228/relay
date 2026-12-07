@@ -66,12 +66,44 @@ import { Component, ElementRef, afterNextRender, inject, input, output } from '@
     .body {
       padding: 24px;
     }
+    @media (max-width: 700px) {
+      dialog {
+        width: 100%;
+        border-left: 0;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: var(--color-background);
+        padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0
+          max(16px, env(safe-area-inset-left));
+        min-height: 56px;
+      }
+      h2 {
+        font-size: 1rem;
+        overflow-wrap: anywhere;
+      }
+      button {
+        width: 44px;
+        height: 44px;
+        flex: none;
+        background: transparent;
+        border: 0;
+      }
+      .body {
+        padding: 16px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom))
+          max(16px, env(safe-area-inset-left));
+      }
+    }
   `,
 })
 export class WorkspaceSidePanel {
   protected readonly closeIcon = LucideX;
+
   readonly title = input.required<string>();
   readonly closed = output<void>();
+
   private readonly element = inject(ElementRef<HTMLElement>);
 
   constructor() {

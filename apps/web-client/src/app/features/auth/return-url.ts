@@ -13,7 +13,9 @@ export function rememberIssueUrl(url: string) {
 export function consumeIssueUrl(): string | null {
   try {
     const url = sessionStorage.getItem(RETURN_URL_KEY);
+
     sessionStorage.removeItem(RETURN_URL_KEY);
+
     return url && (url.startsWith('/issues/') || url.startsWith('/pull-requests/')) ? url : null;
   } catch {
     return null;

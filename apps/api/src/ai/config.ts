@@ -8,35 +8,27 @@ export function positiveInteger(name: string, fallback: number): number {
   return value;
 }
 
-export function allowedOrigins(): string[] {
-  return (process.env.AI_ALLOWED_ORIGINS ?? 'https://academybugs.com')
-    .split(',')
-    .map(value => {
-      const url = new URL(value.trim());
-      const hostname = url.hostname;
+function isConcreteHttpUrl(url: URL): boolean {
+  return (
+    ['http:', 'https:'].includes(url.protocol) &&
+    !url.username &&
+    !url.password &&
+    !url.hostname.includes('*')
+  );
+}
 
-      if (
-        hostname.includes('*') &&
-        (!hostname.startsWith('*.') || hostname.slice(2).includes('*'))
-      ) {
-        throw new Error(
-          'An origin wildcard must use the form https://*.example.com',
-        );
-      }
+export function normalizeTargetUrl(value: string): string {
+  const url = new URL(value);
 
-      return url.origin;
-    });
+  if (!isConcreteHttpUrl(url)) {
+    throw new Error('Use a concrete HTTP(S) URL without credentials');
+  }
+
+  return url.toString();
 }
 
 export function isApprovedOrigin(url: URL, origins: string[]): boolean {
-  if (
-    !['http:', 'https:'].includes(url.protocol) ||
-    url.username ||
-    url.password ||
-    url.hostname.includes('*')
-  ) {
-    return false;
-  }
+  if (!isConcreteHttpUrl(url)) return false;
 
   return origins.some(value => {
     const allowed = new URL(value);
@@ -56,7 +48,7 @@ export function approvedUrl(value: string, origins: string[]): string {
   const url = new URL(value);
 
   if (!isApprovedOrigin(url, origins)) {
-    throw new Error('Target URL must belong to an AI_ALLOWED_ORIGINS entry');
+    throw new Error('Target URL is outside the allowed origins for this run');
   }
 
   return url.toString();

@@ -2,6 +2,7 @@
   display: block;
   min-width: 0;
 }
+
 .metric-label {
   display: flex;
   align-items: center;
@@ -9,6 +10,7 @@
   font-size: 12px;
   color: var(--color-muted);
 }
+
 .value {
   margin: 16px 0 12px;
   font-size: 34px;
@@ -17,14 +19,17 @@
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
+
 .value > span:not(.unavailable) {
   font-size: 20px;
   letter-spacing: -0.5px;
   margin-left: 3px;
 }
+
 .unavailable {
   color: var(--color-muted);
 }
+
 .comparison {
   display: block;
   align-items: baseline;
@@ -33,15 +38,18 @@
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
+
 .comparison small {
   font-size: inherit;
   color: var(--color-muted);
 }
+
 .help {
   position: relative;
   font-weight: 400;
   letter-spacing: normal;
 }
+
 summary {
   display: grid;
   place-items: center;
@@ -53,14 +61,17 @@ summary {
   cursor: pointer;
   list-style: none;
 }
+
 summary::-webkit-details-marker {
   display: none;
 }
+
 summary:hover,
 summary:focus-visible {
   color: var(--color-text);
   outline-color: var(--color-focus);
 }
+
 .help > div {
   position: absolute;
   z-index: 5;
@@ -75,25 +86,15 @@ summary:focus-visible {
   font-size: 12px;
   line-height: 1.6;
 }
+
 :host(.compact) .value {
   margin: 10px 0;
   font-size: 22px;
   letter-spacing: -0.5px;
 }
+
 :host(.compact) .value > span:not(.unavailable) {
   font-size: 14px;
-}
-@media (max-width: 600px) {
-  .value {
-    font-size: 28px;
-  }
-  .comparison {
-    flex-wrap: wrap;
-  }
-  .help > div {
-    left: -140px;
-    width: 180px;
-  }
 }
 
 .comparison > summary {
@@ -106,6 +107,7 @@ summary:focus-visible {
   justify-content: flex-start;
   font-size: 11px;
 }
+
 .comparison > p {
   margin: 8px 0 0;
   font-size: 11px;
@@ -117,23 +119,44 @@ summary:focus-visible {
   text-underline-offset: 3px;
 }
 
-@media (max-width: 470px) {
-  :host(.compact) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px 12px;
+.previous-value {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .value {
+    margin: 6px 0;
+    font-size: 1.5rem;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
   }
-  :host(.compact) .metric-label {
-    grid-row: 1 / 3;
-    align-self: center;
-  }
+
   :host(.compact) .value {
-    grid-column: 2;
-    margin: 0;
-    text-align: right;
+    font-size: 1.25rem;
+    margin: 5px 0;
   }
-  :host(.compact) .comparison {
-    grid-column: 2;
-    text-align: right;
+
+  .value > span:not(.unavailable),
+  :host(.compact) .value > span:not(.unavailable) {
+    font-size: 0.875rem;
+    margin-inline-start: 0;
+  }
+
+  .metric-label,
+  .previous-value {
+    font-size: 0.75rem;
+  }
+
+  .previous-value {
+    display: block;
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .help,
+  .comparison {
+    display: none;
   }
 }

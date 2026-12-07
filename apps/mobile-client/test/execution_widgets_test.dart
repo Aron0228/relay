@@ -44,8 +44,77 @@ void main() {
 
       expect(find.text('Finn checks the cart.'), findsOneWidget);
       expect(find.text('The cart is empty.'), findsOneWidget);
-      expect(find.text('Started · browserClick'), findsOneWidget);
+      expect(find.text('Click element'), findsOneWidget);
+      expect(find.text('Add to cart'), findsOneWidget);
+      expect(find.text('Incomplete'), findsOneWidget);
+      await tester.tap(find.text('Click element'));
+      await tester.pumpAndSettle();
+      expect(find.text('browserClick'), findsOneWidget);
       expect(find.textContaining('Verdict:'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'groups out-of-order events and keeps uncorrelated tools separate',
+    (tester) async {
+      RunEvent tool(int sequence, String state, Map<String, dynamic> payload) =>
+          RunEvent({
+            'id': '$sequence',
+            'sequence': sequence,
+            'type': 'agent.tool_$state',
+            'createdAt': DateTime.utc(
+              2026,
+              12,
+              1,
+              0,
+              0,
+              0,
+              sequence * 100,
+            ).toIso8601String(),
+            'payload': payload,
+          });
+      final first = {'callId': 'one', 'name': 'browserPress'};
+      final second = {'callId': 'two', 'name': 'browserPress'};
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ActivityTimeline(
+                events: [
+                  tool(4, 'failed', {
+                    ...second,
+                    'output': '{"error":"Element unavailable"}',
+                  }),
+                  tool(1, 'called', {
+                    ...first,
+                    'arguments': '{"key":"Escape"}',
+                  }),
+                  tool(2, 'called', second),
+                  tool(3, 'completed', first),
+                  tool(5, 'called', {'name': 'customTool'}),
+                  tool(6, 'completed', {'name': 'customTool'}),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Press key'), findsNWidgets(2));
+      expect(find.text('Escape'), findsOneWidget);
+      expect(find.text('200 ms'), findsNWidgets(2));
+      expect(find.text('customTool'), findsNWidgets(2));
+      expect(find.text('Incomplete'), findsOneWidget);
+      await tester.tap(find.text('Failed tools (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Press key'), findsOneWidget);
+      expect(find.text('customTool'), findsNothing);
+      await tester.tap(find.text('Press key'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Element unavailable', findRichText: true),
+        findsOneWidget,
+      );
     },
   );
 

@@ -16,6 +16,7 @@ class WorkspaceSelection extends StatefulWidget {
     required this.onRefresh,
     required this.onSignOut,
     required this.name,
+    this.onBack,
     this.api,
   });
   final WorkspaceApi? api;
@@ -25,6 +26,7 @@ class WorkspaceSelection extends StatefulWidget {
   final VoidCallback onCreate;
   final Future<void> Function() onRefresh;
   final VoidCallback onSignOut;
+  final VoidCallback? onBack;
   final String name;
 
   @override
@@ -81,9 +83,7 @@ class _WorkspaceSelectionState extends State<WorkspaceSelection> {
 
   @override
   Widget build(BuildContext context) => WorkspaceFrame(
-    onBack: widget.sessions.workspaceId == null
-        ? null
-        : () => widget.onSelect(widget.sessions.workspaceId!),
+    onBack: widget.onBack,
     onSignOut: widget.onSignOut,
     onRefresh: () async {
       await widget.onRefresh();

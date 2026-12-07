@@ -3,11 +3,13 @@
   min-width: 0;
   color: var(--color-text);
 }
+
 .overview {
   display: flex;
   flex-direction: column;
   gap: 0;
 }
+
 .context-bar,
 .filters,
 .period-meta,
@@ -18,33 +20,39 @@
   display: flex;
   align-items: center;
 }
+
 .context-bar {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
   margin-bottom: 30px;
 }
+
 .filters {
   gap: 8px;
   min-width: 0;
   flex-wrap: wrap;
 }
+
 .filters app-select-field {
   max-width: 230px;
   width: 200px;
   flex: 0 0 auto;
 }
+
 .filters select {
   font-size: 12px;
   padding-top: 8px;
   padding-bottom: 8px;
 }
+
 .toolbar-divider {
   height: 18px;
   width: 1px;
   background: var(--color-border);
   margin: 0 3px;
 }
+
 .refresh {
   display: grid;
   place-items: center;
@@ -57,49 +65,59 @@
   background: none;
   cursor: pointer;
 }
+
 .refresh:hover {
   color: var(--color-text);
   background: var(--color-surface);
 }
+
 button:disabled {
   cursor: default;
   opacity: 0.45;
 }
+
 button:focus-visible,
 a:focus-visible,
 summary:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 3px;
 }
+
 .period-meta {
   gap: 8px;
   color: var(--color-muted);
   font-size: 11px;
   flex-wrap: wrap;
 }
+
 .testing-metrics,
 .operations {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+
 .testing-metrics {
   border: 1px solid var(--color-border);
   border-radius: 10px;
   padding: 24px 0;
   background: color-mix(in srgb, var(--color-surface) 35%, transparent);
 }
+
 .testing-metrics app-metric-card,
 .operations app-metric-card {
   padding: 0 26px;
 }
+
 .testing-metrics app-metric-card + app-metric-card,
 .operations app-metric-card + app-metric-card {
   border-left: 1px solid var(--color-border);
 }
+
 .operations {
   padding: 24px 0;
   margin-bottom: 10px;
 }
+
 .measurement-footer {
   display: flex;
   justify-content: space-between;
@@ -108,46 +126,55 @@ summary:focus-visible {
   font-size: 11px;
   color: var(--color-muted);
 }
+
 .updated {
   flex-shrink: 0;
   padding-top: 2px;
 }
+
 summary {
   cursor: pointer;
   line-height: 1.6;
 }
+
 .method-body {
   max-width: 660px;
   font-size: 12px;
   line-height: 1.7;
   margin-top: 14px;
 }
+
 .method-body dl {
   display: flex;
   flex-wrap: wrap;
   gap: 12px 24px;
 }
+
 .method-body dl > div {
   display: flex;
   gap: 8px;
 }
+
 .method-body dd {
   margin: 0;
   color: var(--color-text);
   font-variant-numeric: tabular-nums;
 }
+
 h2 {
   margin: 0;
   font-size: 14px;
   font-weight: 500;
   letter-spacing: -0.2px;
 }
+
 .context-label {
   font-size: 11px;
   color: var(--color-muted);
   border-left: 1px solid var(--color-border);
   padding-left: 10px;
 }
+
 .analysis-state {
   display: flex;
   gap: 12px;
@@ -155,11 +182,13 @@ h2 {
   padding: 20px 0 28px;
   font-size: 12px;
 }
+
 .analysis-state strong {
   display: block;
   font-weight: 500;
   margin-bottom: 5px;
 }
+
 .activity-dot {
   width: 6px;
   height: 6px;
@@ -168,14 +197,17 @@ h2 {
   animation: breathe 1.8s infinite;
   flex-shrink: 0;
 }
+
 .error {
   color: var(--color-error, #e9968a);
   font-size: 12px;
   line-height: 1.6;
 }
+
 .notice {
   margin: 0 0 22px;
 }
+
 .notice button {
   color: inherit;
   font: inherit;
@@ -184,11 +216,13 @@ h2 {
   text-decoration: underline;
   cursor: pointer;
 }
+
 .loading-state {
   padding: 35px 0 60px;
   color: var(--color-muted);
   font-size: 12px;
 }
+
 .loading-line {
   display: block;
   height: 24px;
@@ -198,25 +232,31 @@ h2 {
   border-radius: 4px;
   animation: breathe 1.8s infinite;
 }
+
 .loading-line.short {
   width: 40%;
 }
+
 .spinning {
   animation: spin 1s linear infinite;
 }
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
   }
 }
+
 @keyframes breathe {
   50% {
     opacity: 0.4;
   }
 }
+
 .review::backdrop {
   background: #0008;
 }
+
 .review {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -229,15 +269,18 @@ h2 {
   overflow: auto;
   box-sizing: border-box;
 }
+
 .review h3,
 .review p {
   margin: 0;
 }
+
 .review label {
   display: grid;
   gap: 8px;
   font-size: 12px;
 }
+
 .review input,
 .review textarea {
   font: inherit;
@@ -249,69 +292,21 @@ h2 {
   box-sizing: border-box;
   width: 100%;
 }
+
 .review textarea {
   resize: vertical;
 }
+
 .primary {
   background: var(--color-primary) !important;
   color: var(--color-on-primary) !important;
   border-color: transparent !important;
 }
+
 .primary:hover {
   background: var(--color-primary-hover) !important;
 }
-@media (max-width: 700px) {
-  .period-meta {
-    width: 100%;
-  }
-  .testing-metrics app-metric-card,
-  .operations app-metric-card {
-    padding: 0 14px;
-  }
-  .measurement-footer {
-    flex-direction: column;
-    gap: 10px;
-  }
-  .testing-metrics {
-    padding: 20px 0;
-  }
-}
-@media (max-width: 470px) {
-  .testing-metrics {
-    grid-template-columns: 1fr;
-    gap: 20px;
-  }
-  .testing-metrics app-metric-card {
-    padding: 0 20px;
-  }
-  .testing-metrics app-metric-card + app-metric-card {
-    border-left: 0;
-    border-top: 1px solid var(--color-border);
-    padding-top: 20px;
-  }
-  .operations {
-    grid-template-columns: 1fr;
-    gap: 18px;
-  }
-  .operations app-metric-card {
-    padding: 0 4px;
-  }
-  .operations app-metric-card + app-metric-card {
-    border-left: 0;
-  }
-  .filters {
-    gap: 4px;
-  }
-  .filters app-select-field {
-    max-width: 170px;
-  }
-  .toolbar-divider {
-    display: none;
-  }
-  .certainty {
-    margin-left: 0;
-  }
-}
+
 @media (prefers-reduced-motion: reduce) {
   .spinning,
   .activity-dot,
@@ -321,7 +316,7 @@ h2 {
 }
 
 .filters app-select-field:nth-of-type(2) {
-  width: 145px;
+  width: 165px;
 }
 
 .insights-section {
@@ -329,20 +324,24 @@ h2 {
   margin-bottom: 24px;
   border-bottom: 1px solid var(--color-border);
 }
+
 .insights-header {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
   margin-bottom: 0;
 }
+
 .insights-heading {
   gap: 9px;
   min-width: 0;
   flex-wrap: wrap;
 }
+
 .insights-heading svg {
   color: var(--color-primary);
 }
+
 .insight-action,
 .quiet-button {
   display: inline-flex;
@@ -359,55 +358,194 @@ h2 {
   text-decoration: none;
   cursor: pointer;
 }
+
 .insight-action:not(:disabled):hover,
 .quiet-button:hover {
   background: var(--color-surface);
   border-color: var(--color-primary);
 }
+
 .insight-action svg {
   color: var(--color-primary);
 }
+
 .analysis-state p {
   color: var(--color-muted);
   font-size: 12px;
   line-height: 1.7;
   margin: 0;
 }
+
 .insight-controls {
   display: flex;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
 }
+
 .insight-hint {
   color: var(--color-muted);
   font-size: 11px;
 }
+
 .insights-section app-dashboard-insight {
   display: block;
   margin-top: 16px;
 }
-@media (max-width: 600px) {
-  .insight-controls {
-    gap: 8px;
+
+.mobile-definitions,
+.mobile-diagnostics-title,
+.testing-metrics .duration {
+  display: none;
+}
+
+@media (min-width: 701px) {
+  .context-bar,
+  .notice,
+  .loading-state {
+    order: -2;
   }
-  .insight-hint {
+
+  .insights-section {
+    order: -1;
+  }
+
+  app-daily-chart {
     order: 1;
+  }
+
+  .measurement-footer {
+    order: 2;
   }
 }
 
-@media (max-width: 470px) {
+@media (max-width: 700px) {
+  .overview {
+    gap: 20px;
+  }
+
+  .context-bar {
+    gap: 8px;
+    margin: 0;
+  }
+
   .filters {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 122px 30px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
     width: 100%;
-    gap: 4px;
   }
+
   .filters app-select-field.select-field {
     width: 100%;
     max-width: none;
   }
-  .review .muted {
-    color: var(--color-muted);
+
+  .filters select {
+    min-height: 44px;
+    padding: 8px 34px 8px 10px;
+    font-size: 0.875rem;
+    background: var(--color-surface);
+  }
+
+  .desktop-refresh,
+  .toolbar-divider,
+  .operations app-metric-card.duration {
+    display: none;
+  }
+
+  .refresh {
+    width: 44px;
+    height: 44px;
+  }
+
+  .period-meta,
+  .measurement-footer {
+    font-size: 0.75rem;
+  }
+
+  .testing-metrics {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(8rem, 40%)), 1fr));
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .testing-metrics app-metric-card,
+  .testing-metrics app-metric-card + app-metric-card {
+    display: block;
+    padding: 10px 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-surface);
+  }
+
+  .operations {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+    gap: 12px 16px;
+    padding: 16px 0 0;
+    margin: 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .operations app-metric-card + app-metric-card:not(.duration) {
+    padding: 0;
+    border: 0;
+  }
+
+  .mobile-diagnostics-title {
+    display: block;
+    grid-column: 1 / -1;
+  }
+
+  h2 {
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  .insights-section {
+    padding: 14px;
+    margin: 0;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-content);
+  }
+
+  .context-label {
+    overflow-wrap: anywhere;
+  }
+
+  .insight-action,
+  .notice button,
+  .method summary {
+    min-height: 44px;
+  }
+
+  .method summary {
+    align-content: center;
+  }
+
+  .measurement-footer {
+    flex-direction: column;
+    gap: 4px;
+    padding: 0;
+  }
+
+  .mobile-definitions {
+    display: block;
+    padding-inline-start: 18px;
+  }
+
+  .mobile-definitions li + li {
+    margin-top: 6px;
+  }
+
+  .notice {
+    margin: 0;
+  }
+
+  .loading-state {
+    padding: 12px 0 20px;
   }
 }

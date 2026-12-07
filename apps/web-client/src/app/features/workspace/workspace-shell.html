@@ -1,17 +1,37 @@
-<div class="workspace" [class.collapsed]="collapsed()" [class.menu-open]="mobileOpen()">
-  <header class="mobile-header">
-    <button
-      class="icon-button"
-      type="button"
-      #menuToggle
-      aria-label="Open menu"
-      aria-controls="workspace-sidebar"
-      [attr.aria-expanded]="mobileOpen()"
-      (click)="openMenu()"
-    >
-      <svg class="icon" [lucideIcon]="icons.menu" [size]="22" aria-hidden="true"></svg>
-    </button>
-    <span>{{ selected() }}</span>
+<div
+  class="workspace"
+  [class.collapsed]="collapsed()"
+  [class.menu-open]="mobileOpen()"
+  [class.assistant-shell]="selected() === 'Assistant'"
+  [class.inspector-shell]="inspector()"
+>
+  <header class="mobile-header" [attr.inert]="mobileOpen() ? '' : null">
+    @if (page()?.mobileHeaderTitle?.()) {
+      <button
+        class="icon-button"
+        type="button"
+        [attr.aria-label]="page()?.mobileHeaderBackLabel ?? 'Back'"
+        (click)="page()?.mobileHeaderBack?.()"
+      >
+        <svg [lucideIcon]="icons.back" [size]="22" aria-hidden="true"></svg>
+      </button>
+    } @else {
+      <button
+        class="icon-button"
+        type="button"
+        #menuToggle
+        aria-label="Open menu"
+        aria-controls="workspace-sidebar"
+        [attr.aria-expanded]="mobileOpen()"
+        (click)="openMenu()"
+      >
+        <svg class="icon" [lucideIcon]="icons.menu" [size]="22" aria-hidden="true"></svg>
+      </button>
+    }
+    @if (!inspector() || page()?.mobileHeaderTitle?.()) {
+      <h1>{{ page()?.mobileHeaderTitle?.() ?? selected() }}</h1>
+      <ng-container [ngTemplateOutlet]="page()?.mobileHeaderActions?.() ?? null" />
+    }
   </header>
   @if (mobileOpen()) {
     <button class="scrim" type="button" aria-label="Close menu" (click)="closeMenu()"></button>
@@ -25,7 +45,7 @@
     (keydown)="menuKey($event)"
   >
     <div class="brand-row">
-      <span class="brand">Relay</span>
+      <img class="brand" src="relay-icon.svg" width="32" height="32" alt="Relay" />
       <button
         class="icon-button search-toggle"
         type="button"
@@ -121,8 +141,16 @@
       </button>
     </div>
   </aside>
-  <main class="content-frame" [class.assistant-layout]="selected() === 'Assistant'" id="workspace-content" [attr.inert]="mobileOpen() ? '' : null">
-    <h1>{{ selected() }}</h1>
+  <main
+    class="content-frame"
+    [class.inspector-layout]="inspector()"
+    [class.assistant-layout]="selected() === 'Assistant'"
+    id="workspace-content"
+    [attr.inert]="mobileOpen() ? '' : null"
+  >
+    @if (!inspector()) {
+      <h1>{{ selected() }}</h1>
+    }
     @if (error()) {
       <p class="error" role="alert">{{ error() }}</p>
     }
@@ -132,7 +160,7 @@
           {{ workspaces.error() }} <button (click)="workspaces.refresh()">Retry</button>
         </p>
       }
-      <router-outlet />
+      <router-outlet (activate)="activatePage($event)" (deactivate)="page.set(null)" />
     </section>
   </main>
 </div>

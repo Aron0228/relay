@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {PlaywrightInterface} from '../workers/playwright.interface';
 import {BROWSER_TOOLS, BrowserToolOutput, BrowserTools} from './browser-tools';
-import {allowedOrigins, positiveInteger} from './config';
+import {positiveInteger} from './config';
 import {
   AgentConclusion,
   AgentEvent,
@@ -133,10 +133,11 @@ export class ReproductionSession {
     private input: ReproductionInput | undefined,
     browser: PlaywrightInterface,
     private emit: AgentEvent,
+    targetOrigin: string,
     private verification?: VerificationInput,
     private fixVerification?: FixVerificationInput,
   ) {
-    this.browserTools = new BrowserTools(browser, allowedOrigins());
+    this.browserTools = new BrowserTools(browser, [targetOrigin]);
   }
 
   canScreenshot(): boolean {

@@ -1,3 +1,5 @@
+import '../workspace/mobile_settings_layout.dart';
+import '../../theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../session_service.dart';
@@ -12,13 +14,14 @@ import 'issue_candidate_card.dart';
 class GeneralTesting extends StatefulWidget {
   const GeneralTesting({
     super.key,
+    this.mobile = false,
     required this.sessions,
     required this.workspaceId,
     required this.admin,
   });
   final SessionService sessions;
   final String workspaceId;
-  final bool admin;
+  final bool admin, mobile;
   @override
   State<GeneralTesting> createState() => _GeneralTestingState();
 }
@@ -30,6 +33,7 @@ class _GeneralTestingState extends State<GeneralTesting> {
   String? _error;
   Timer? _timer;
   bool _busy = false;
+  bool _initialLoading = true;
   String get _path => '/workspaces/${widget.workspaceId}';
   @override
   void initState() {
@@ -69,7 +73,10 @@ class _GeneralTestingState extends State<GeneralTesting> {
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
     } finally {
-      if (mounted) _timer = Timer(const Duration(seconds: 4), _load);
+      if (mounted) {
+        if (_initialLoading) setState(() => _initialLoading = false);
+        _timer = Timer(const Duration(seconds: 4), _load);
+      }
     }
   }
 
@@ -123,6 +130,35 @@ class _GeneralTestingState extends State<GeneralTesting> {
     );
   }
 
+  Widget _entry(Widget content) => widget.mobile
+      ? Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            content,
+            const Divider(height: 1, color: RelayTokens.border),
+          ],
+        )
+      : Card(child: content);
+
+  Widget _scheduleDetail(String label, String value) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(
+        label,
+        style: const TextStyle(fontSize: 12, color: RelayTokens.muted),
+      ),
+      const SizedBox(height: 3),
+      Text(value, style: const TextStyle(fontSize: 14)),
+    ],
+  );
+
+  Color _resultColor(Object? value) => switch (value) {
+    'failed' || 'not_fixed' || 'reproduced' => RelayTokens.error,
+    'inconclusive' || 'cancelled' => RelayTokens.muted,
+    _ => RelayTokens.primary,
+  };
+
   @override
   Widget build(BuildContext context) {
     final detail = _detail;
@@ -155,14 +191,20 @@ class _GeneralTestingState extends State<GeneralTesting> {
           ],
         ),
         const SizedBox(height: 20),
-        if (_schedules.isEmpty)
+        if (widget.mobile && (_busy || _initialLoading))
+          const LinearProgressIndicator(),
+        if (!_busy &&
+            (!widget.mobile || (!_initialLoading && _error == null)) &&
+            _schedules.isEmpty)
           const Text(
             'No schedules configured. Choose a quiet time to run general checks.',
           ),
         for (final schedule in _schedules)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
+          _entry(
+            Padding(
+              padding: widget.mobile
+                  ? const EdgeInsets.symmetric(vertical: 10)
+                  : const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -171,12 +213,44 @@ class _GeneralTestingState extends State<GeneralTesting> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    '${schedule['enabled'] == true ? 'Enabled' : 'Paused'} · ${schedule['cron']} · ${schedule['timezone']}',
-                  ),
-                  Text(
-                    'Next: ${DateTime.parse(schedule['nextRunAt'] as String).toLocal()}',
-                  ),
+                  if (widget.mobile) ...[
+                    SettingsBadge(
+                      schedule['enabled'] == true ? 'Enabled' : 'Paused',
+                      color: schedule['enabled'] == true
+                          ? RelayTokens.success
+                          : RelayTokens.muted,
+                    ),
+                    if (formatSettingsDate(context, schedule['nextRunAt'])
+                        case final String next) ...[
+                      const SizedBox(height: 12),
+                      _scheduleDetail('Next run (local time)', next),
+                    ],
+                    const SizedBox(height: 10),
+                    const Divider(height: 1, color: RelayTokens.border),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 24,
+                      runSpacing: 10,
+                      children: [
+                        _scheduleDetail(
+                          'Timezone',
+                          schedule['timezone'] as String,
+                        ),
+                        _scheduleDetail(
+                          'Cron',
+                          schedule['cron'] as String,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                  ] else ...[
+                    Text(
+                      '${schedule['enabled'] == true ? 'Enabled' : 'Paused'} · ${schedule['cron']} · ${schedule['timezone']}',
+                    ),
+                    Text(
+                      'Next: ${DateTime.parse(schedule['nextRunAt'] as String).toLocal()}',
+                    ),
+                  ],
                   if (schedule['lastError'] != null)
                     Text(schedule['lastError'] as String),
                   if (widget.admin)
@@ -218,17 +292,41 @@ class _GeneralTestingState extends State<GeneralTesting> {
           ],
         ),
         const SizedBox(height: 16),
-        if (_tasks.isEmpty)
+        if ((!widget.mobile || (!_initialLoading && _error == null)) &&
+            _tasks.isEmpty)
           const Text(
             'No general tests yet. A scheduled occurrence starts them automatically.',
           ),
         for (final item in _tasks)
-          Card(
-            child: ListTile(
+          _entry(
+            ListTile(
+              contentPadding: widget.mobile ? EdgeInsets.zero : null,
               title: Text(item['issueTitle'] as String),
-              subtitle: Text(
-                '${item['generalState']?['phase']} · ${item['outcome'] ?? item['status']}',
-              ),
+              subtitle: widget.mobile
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 5),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          SettingsBadge(
+                            'Execution: ${item['status']}',
+                            color: _resultColor(item['status']),
+                          ),
+                          if (item['outcome'] case final String outcome)
+                            SettingsBadge(
+                              'Outcome: $outcome',
+                              color: _resultColor(outcome),
+                            ),
+                          if (formatSettingsDate(context, item['createdAt'])
+                              case final String date)
+                            Text(date),
+                        ],
+                      ),
+                    )
+                  : Text(
+                      '${item['generalState']?['phase']} · ${item['outcome'] ?? item['status']}',
+                    ),
               onTap: () => _open(item['id'] as String),
             ),
           ),

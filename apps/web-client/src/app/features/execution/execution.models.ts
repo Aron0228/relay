@@ -5,6 +5,7 @@ export const RUN_STATUS = {
   Failed: 'failed',
   Cancelled: 'cancelled',
 } as const;
+
 export type RunStatus = (typeof RUN_STATUS)[keyof typeof RUN_STATUS];
 
 export interface Run {
@@ -22,6 +23,7 @@ export interface Run {
   videoFile?: string;
   error?: string;
   createdAt: string;
+  queuedAt?: string;
   startedAt?: string;
   endedAt?: string;
 }
@@ -50,8 +52,17 @@ export interface RunResult {
   };
 }
 
+export interface WorkerAvailability {
+  state: 'connected' | 'paused' | 'no-consumers' | 'unknown';
+  slotLimit: number;
+  occupiedSlots: number;
+  admissionSlots: number;
+  queuedRuns: number;
+}
+
 export interface RunPage {
   items: Run[];
   nextCursor: string | null;
 }
+
 export const isActive = (run: Run) => run.status === 'running' || run.status === 'queued';

@@ -13,6 +13,7 @@ export class Login {
 
   protected login(): void {
     this.busy.set(true);
+
     this.error.set('');
 
     this.sessions.login();

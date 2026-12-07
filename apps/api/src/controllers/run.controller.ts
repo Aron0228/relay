@@ -56,6 +56,22 @@ export class RunController {
     return {...page, items: page.items.map(run => this.publicRun(run))};
   }
 
+  @authorizeIam(IAM_ACTION.RunList, IAM_RESOURCE_TYPE.User)
+  @get('/api/runs/availability')
+  @authenticate('session')
+  async availability(
+    @inject(SecurityBindings.USER) user: UserProfile,
+    @param.query.string('workspaceId', {
+      required: true,
+      schema: {type: 'string', format: 'uuid'},
+    })
+    workspaceId: string,
+  ) {
+    await this.workspaces.requireMember(workspaceId, user[securityId]);
+    this.response.setHeader('Cache-Control', 'no-store');
+    return this.workers.availability(workspaceId, user[securityId]);
+  }
+
   @authorizeIam(IAM_ACTION.RunRead, IAM_RESOURCE_TYPE.Run)
   @get('/api/runs/{id}/media/screenshots/{evidenceId}')
   @authenticate('session')

@@ -4,7 +4,7 @@ export const routes: Routes = [
   {
     path: ':id',
     title: 'Pull request · Relay',
-    data: { pageTitle: 'Pull Requests', resource: 'pull-requests' },
+    data: { inspector: true, pageTitle: 'Pull Requests', resource: 'pull-requests' },
     loadComponent: () => import('../issues/issue-detail').then((module) => module.IssueDetailPage),
   },
   {

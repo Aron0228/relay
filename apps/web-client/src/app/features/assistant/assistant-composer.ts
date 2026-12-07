@@ -143,6 +143,25 @@ import { LucideDynamicIcon, LucideArrowUp } from '@lucide/angular';
       }
     }
 
+    @media (max-width: 700px) {
+      .composer {
+        padding: 8px 8px 5px 12px;
+        border-radius: 12px;
+      }
+      textarea {
+        font-size: 1rem;
+        max-height: min(150px, calc(var(--assistant-viewport-height, 100dvh) / 4));
+      }
+      .composer-bottom {
+        padding-top: 2px;
+        gap: 8px;
+      }
+      .send {
+        width: 44px;
+        height: 44px;
+      }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .composer {
         transition: none;
@@ -152,27 +171,39 @@ import { LucideDynamicIcon, LucideArrowUp } from '@lucide/angular';
 })
 export class AssistantComposer {
   readonly value = model('');
+  readonly multilineEnter = input(false);
   readonly busy = input(false);
   readonly stopping = input(false);
   readonly disabled = input(false);
   readonly submitted = output<string>();
   readonly stopped = output<void>();
+
   protected readonly dictating = signal(false);
   protected readonly arrow = LucideArrowUp;
+
   private readonly field = viewChild<ElementRef<HTMLTextAreaElement>>('field');
+
   constructor() {
     effect(() => {
       this.value();
       queueMicrotask(() => this.resize());
     });
   }
+
   protected change(value: string) {
     this.value.set(value);
     this.resize();
   }
   protected keydown(event: KeyboardEvent) {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !this.busy()) {
+    if (
+      event.key === 'Enter' &&
+      (!this.multilineEnter() || event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      !event.isComposing &&
+      !this.busy()
+    ) {
       event.preventDefault();
+
       this.submit();
     }
   }
@@ -182,9 +213,15 @@ export class AssistantComposer {
   }
   private resize() {
     const field = this.field()?.nativeElement;
+
     if (field) {
       field.style.height = 'auto';
-      field.style.height = `${Math.min(field.scrollHeight, 180)}px`;
+
+      const limit = this.multilineEnter()
+        ? Math.min(150, (globalThis.visualViewport?.height ?? globalThis.innerHeight) / 4)
+        : 180;
+
+      field.style.height = `${Math.min(field.scrollHeight, limit)}px`;
     }
   }
   focus() {

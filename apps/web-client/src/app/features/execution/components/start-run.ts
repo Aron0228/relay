@@ -1,5 +1,16 @@
+import { WorkerAvailability } from '../execution.models';
 import { SelectField } from '../../../shared/select-field';
-import { Component, inject, output, signal, OnInit } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  inject,
+  input,
+  output,
+  signal,
+  OnInit,
+  viewChild,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
@@ -11,62 +22,83 @@ declare const API_BASE_URL: string;
 @Component({
   selector: 'app-start-run',
   imports: [SelectField, FormsModule],
+  host: {
+    '(window:resize)': 'fitViewport()',
+    '(click)': 'dismissOnBackdrop($event)',
+  },
   template: `
-    <details>
-      <summary>New run</summary>
+    <button class="open-panel" type="button" aria-haspopup="dialog" (click)="open()">
+      New run
+    </button>
+    <dialog #dialog aria-labelledby="new-run-title" (cancel)="cancel($event)">
+      <header>
+        <h2 id="new-run-title">New run</h2>
+        <button type="button" class="dismiss" [disabled]="busy()" (click)="close()">Cancel</button>
+      </header>
       <form (ngSubmit)="start()">
-        <label
-          >Test goal<textarea
-            name="prompt"
-            [(ngModel)]="prompt"
-            required
-            maxlength="4000"
-            rows="3"
-            placeholder="Issue description"
-          ></textarea>
-        </label>
-        <label
-          >Environment<app-select-field
-            ><select name="environment" [(ngModel)]="environmentId" required>
-              @for (environment of environments(); track environment.id) {
-                <option [value]="environment.id">{{ environment.name }}</option>
-              }
-            </select></app-select-field
-          ></label
-        >
-        @if (error()) {
-          <p role="alert">{{ error() }}</p>
-        }
+        <div class="form-fields">
+          <label
+            >Test goal<textarea
+              name="prompt"
+              [(ngModel)]="prompt"
+              required
+              maxlength="4000"
+              rows="3"
+              placeholder="Describe what Relay should check"
+              [readOnly]="busy()"
+            ></textarea>
+          </label>
+          <label
+            >Environment<app-select-field
+              ><select name="environment" [(ngModel)]="environmentId" [disabled]="busy()" required>
+                @for (environment of environments(); track environment.id) {
+                  <option [value]="environment.id">{{ environment.name }}</option>
+                }
+              </select></app-select-field
+            ></label
+          >
+          @if (selectedTarget(); as target) {
+            <p class="form-hint">{{ target }}</p>
+          }
+          @if (capacity(); as worker) {
+            <p class="form-hint">
+              {{
+                worker.admissionSlots === 0 ||
+                worker.state === 'paused' ||
+                worker.state === 'no-consumers'
+                  ? 'This run will wait in the queue.'
+                  : worker.state === 'unknown'
+                    ? 'Worker connection status is unavailable.'
+                    : 'Scheduler slots are available. Runs still enter the queue.'
+              }}
+            </p>
+          }
+          @if (!loadingEnvironments() && !environments().length && !error()) {
+            <p class="form-hint">Configure an environment in Workspace Settings first.</p>
+          }
+          @if (error()) {
+            <p role="alert">{{ error() }}</p>
+          }
+        </div>
         <button type="submit" [disabled]="busy() || !prompt.trim() || !environmentId">
           {{ busy() ? 'Queuing…' : 'Start test' }}
         </button>
       </form>
-    </details>
+    </dialog>
   `,
   styles: `
     :host {
       display: block;
     }
-    summary {
-      cursor: pointer;
-      padding: 10px 14px;
-      background: var(--color-selected);
-      border-radius: 8px;
-      font-size: 13px;
-      white-space: nowrap;
-    }
-    form {
+    .form-fields,
+    label {
+      min-width: 0;
       display: grid;
+    }
+    .form-fields {
       gap: 14px;
-      padding: 20px;
-      border: 1px solid var(--color-border);
-      border-radius: 10px;
-      background: var(--color-surface);
-      margin-top: 10px;
-      min-width: min(360px, 100%);
     }
     label {
-      display: grid;
       gap: 8px;
       font-size: 12px;
     }
@@ -91,31 +123,190 @@ declare const API_BASE_URL: string;
       color: var(--color-error);
       font-size: 12px;
     }
+    .open-panel {
+      min-height: 44px;
+      padding-inline: var(--space-small);
+    }
+    dialog {
+      position: fixed;
+      inset: 0 0 0 auto;
+      margin: 0;
+      box-sizing: border-box;
+      width: min(440px, 100%);
+      height: 100dvh;
+      max-height: 100dvh;
+      max-width: 100%;
+      padding: 0;
+      border: 0;
+      border-inline-start: 1px solid var(--color-border);
+      background: var(--color-background);
+      color: var(--color-text);
+      overflow: hidden;
+    }
+    dialog[open] {
+      display: flex;
+      flex-direction: column;
+    }
+    dialog::backdrop {
+      background: rgb(0 0 0 / 55%);
+    }
+    dialog header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: var(--space-small) var(--space-medium);
+      border-bottom: 1px solid var(--color-border);
+    }
+    dialog h2 {
+      font-size: 1.125rem;
+      margin: 0;
+    }
+    .dismiss {
+      color: var(--color-muted);
+      background: transparent;
+    }
+    dialog form {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+      gap: var(--space-small);
+      padding: var(--space-medium);
+      flex: 1;
+      margin: 0;
+      border: 0;
+      background: transparent;
+    }
+    dialog .form-fields {
+      flex: 1;
+      align-content: start;
+      padding: 2px;
+      margin: -2px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    dialog button[type='submit'] {
+      flex-shrink: 0;
+    }
+    dialog textarea,
+    dialog select {
+      font-size: 1rem;
+      min-width: 0;
+    }
+    dialog button {
+      min-height: 44px;
+    }
+    .form-hint {
+      color: var(--color-muted);
+      overflow-wrap: anywhere;
+      margin: 0;
+    }
+    @media (max-width: 700px) {
+      dialog {
+        inset: auto 0 var(--run-form-bottom, 0px);
+        width: 100%;
+        height: auto;
+        max-height: min(90dvh, var(--run-form-height, 90dvh));
+        border: 1px solid var(--color-border);
+        border-radius: 12px 12px 0 0;
+      }
+      dialog header {
+        padding: 8px 16px;
+      }
+      dialog form {
+        padding: 16px 16px max(16px, env(safe-area-inset-bottom));
+      }
+    }
   `,
 })
 export class StartRun implements OnInit {
+  readonly capacity = input<WorkerAvailability | null>(null);
+
+  protected readonly loadingEnvironments = signal(true);
+
+  private readonly dialog = viewChild('dialog', { read: ElementRef<HTMLDialogElement> });
   private readonly workspaces = inject(WorkspaceService);
+
   protected readonly environments = signal<Environment[]>([]);
+
   protected environmentId = '';
+
+  constructor() {
+    const viewport = globalThis.visualViewport;
+
+    viewport?.addEventListener('resize', this.fitViewport);
+    viewport?.addEventListener('scroll', this.fitViewport);
+
+    inject(DestroyRef).onDestroy(() => {
+      viewport?.removeEventListener('resize', this.fitViewport);
+      viewport?.removeEventListener('scroll', this.fitViewport);
+    });
+  }
 
   async ngOnInit() {
     try {
       const environments = (await this.workspaces.environments()).filter((item) => item.baseUrl);
+
       this.environments.set(environments);
+
       this.environmentId = environments[0]?.id ?? '';
     } catch {
       this.error.set('Configure an environment in Workspace Settings first.');
+    } finally {
+      this.loadingEnvironments.set(false);
     }
   }
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
+
   readonly created = output<void>();
+
   protected prompt = '';
-  protected url = 'https://academybugs.com/';
+
   protected readonly busy = signal(false);
   protected readonly error = signal('');
 
+  protected selectedTarget() {
+    return this.environments().find((item) => item.id === this.environmentId)?.baseUrl;
+  }
+
+  protected readonly fitViewport = () => {
+    const viewport = globalThis.visualViewport;
+    const dialog = this.dialog()?.nativeElement;
+
+    if (!viewport || !dialog?.open) return;
+
+    const bottom = Math.max(0, globalThis.innerHeight - viewport.height - viewport.offsetTop);
+
+    dialog.style.setProperty('--run-form-height', `${viewport.height}px`);
+    dialog.style.setProperty('--run-form-bottom', `${bottom}px`);
+  };
+
+  protected open() {
+    this.dialog()?.nativeElement.showModal();
+
+    this.fitViewport();
+  }
+
+  protected cancel(event: Event) {
+    if (this.busy()) event.preventDefault();
+  }
+
+  protected dismissOnBackdrop(event: MouseEvent) {
+    if (!this.busy() && event.target === this.dialog()?.nativeElement) this.close();
+  }
+
+  protected close() {
+    const dialog = this.dialog()?.nativeElement;
+
+    if (dialog?.open) dialog.close();
+  }
+
   protected async start() {
+    const workspaceId = this.workspaces.active()?.id;
+
+    if (this.busy() || !this.prompt.trim() || !this.environmentId || !workspaceId) return;
+
     this.busy.set(true);
     this.error.set('');
 
@@ -125,19 +316,20 @@ export class StartRun implements OnInit {
           `${API_BASE_URL}/runs/agent`,
           {
             prompt: this.prompt,
-            workspaceId: this.workspaces.active()!.id,
+            workspaceId,
             environmentId: this.environmentId,
           },
           { withCredentials: true },
         ),
       );
+
+      this.close();
+
       this.created.emit();
 
       await this.router.navigate(['/workers', run.id]);
     } catch {
-      this.error.set(
-        'Could not start the test. Check the URL is approved and the worker is available.',
-      );
+      this.error.set('Could not start the test. Check the approved target URL and try again.');
     } finally {
       this.busy.set(false);
     }

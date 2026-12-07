@@ -1,6 +1,6 @@
 import {mkdir} from 'node:fs/promises';
 import path from 'node:path';
-import {allowedOrigins, isApprovedOrigin} from '../ai/config';
+import {isApprovedOrigin, normalizeTargetUrl} from '../ai/config';
 import {
   Browser,
   BrowserContext,
@@ -30,6 +30,9 @@ export class PlaywrightInterface {
   ) {}
 
   async start(): Promise<void> {
+    const target = this.input.agentInput
+      ? new URL(normalizeTargetUrl(this.input.agentInput.targetUrl))
+      : undefined;
     this.browser = await chromium.launch({
       headless: true,
       handleSIGINT: false,
@@ -45,8 +48,8 @@ export class PlaywrightInterface {
     });
 
     this.page = await this.context.newPage();
-    if (this.input.agentInput) {
-      const origins = allowedOrigins();
+    if (target) {
+      const origins = [target.origin];
       const protectNavigation = async (page: Page) => {
         const session = await this.context!.newCDPSession(page);
 

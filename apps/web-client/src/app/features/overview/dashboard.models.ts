@@ -16,6 +16,7 @@ export interface MetricTotals {
   durationSeconds: number;
   timedRuns: number;
 }
+
 export interface DashboardSnapshot {
   sourceId: string;
   environmentId?: string;
@@ -28,6 +29,7 @@ export interface DashboardSnapshot {
   previous: MetricTotals;
   note: string;
 }
+
 export interface DashboardInsight {
   id: string;
   environmentId: string;

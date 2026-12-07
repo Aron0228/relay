@@ -16,9 +16,17 @@ import { DecimalPipe } from '@angular/common';
       @if (value() !== null) {
         {{ value() | number: '1.0-1' }}<span>{{ suffix() }}</span>
       } @else {
-        <span class="unavailable">—</span>
+        <span class="unavailable" aria-label="Unavailable">—</span>
       }
     </div>
+    <p class="previous-value">
+      <span class="previous-label">Prev.</span>
+      @if (previous() === null) {
+        <span aria-label="Unavailable">—</span>
+      } @else {
+        {{ previous() | number: '1.0-1' }}{{ suffix() }}
+      }
+    </p>
     <details class="comparison">
       <summary>
         @if (delta(); as change) {
@@ -46,14 +54,16 @@ export class MetricCard {
       previous = this.previous();
 
     if (current === null || previous === null) return null;
+
     if (!this.percentagePoints() && previous === 0) return current === 0 ? 'No change' : null;
 
     const change = this.percentagePoints()
       ? current - previous
       : ((current - previous) / previous) * 100;
+
     if (Math.abs(change) < 0.05) return 'No change';
 
-    return `${change > 0 ? '+' : '−'}${Math.abs(change).toLocaleString('en', { maximumFractionDigits: 1 })}${this.percentagePoints() ? ' pp' : '%'}`;
+    return `${change > 0 ? '+' : '-'}${Math.abs(change).toLocaleString('en', { maximumFractionDigits: 1 })}${this.percentagePoints() ? ' pp' : '%'}`;
   });
 
   protected readonly comparisonTitle = computed(() =>

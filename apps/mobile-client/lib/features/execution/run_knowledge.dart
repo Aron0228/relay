@@ -1,5 +1,4 @@
-import '../../widgets/app_layout.dart';
-import '../../widgets/app_disclosure.dart';
+import '../../theme.dart';
 import '../workspace/knowledge_verification.dart';
 import 'package:flutter/material.dart';
 import '../../session_service.dart';
@@ -11,10 +10,13 @@ class RunKnowledge extends StatefulWidget {
     required this.sessions,
     required this.runId,
     required this.workspaceId,
+    this.flat = false,
+    this.visible = true,
   });
   final SessionService sessions;
   final String runId;
   final String workspaceId;
+  final bool flat, visible;
 
   @override
   State<RunKnowledge> createState() => _RunKnowledgeState();
@@ -26,6 +28,24 @@ class _RunKnowledgeState extends State<RunKnowledge> {
   List<Map<String, dynamic>> _patches = [], _verifications = [];
   String? _error;
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.flat && widget.visible) _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant RunKnowledge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.flat &&
+        widget.visible &&
+        (!oldWidget.flat || !oldWidget.visible) &&
+        _items == null &&
+        !_busy) {
+      _load();
+    }
+  }
 
   @override
   void dispose() {
@@ -56,9 +76,7 @@ class _RunKnowledgeState extends State<RunKnowledge> {
       }
     } catch (_) {
       if (mounted) {
-        setState(
-          () => _error = 'Could not load the knowledge supplied to this run.',
-        );
+        setState(() => _error = 'Could not load execution context.');
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -66,60 +84,193 @@ class _RunKnowledgeState extends State<RunKnowledge> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: AppSpacing.section),
-    child: AppStack(
-      children: [
-        AppActions(
-          children: [
-            OutlinedButton(
-              onPressed: _busy ? null : _load,
-              child: Text(
-                _busy ? 'Loading…' : 'Show knowledge supplied to this run',
-              ),
+  Widget build(BuildContext context) => widget.flat
+      ? Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: _content(),
+          ),
+        )
+      : ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+          childrenPadding: const EdgeInsets.symmetric(horizontal: 12),
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+          shape: const Border(),
+          collapsedShape: const Border(),
+          title: const Text(
+            'Knowledge, candidate patches and patch checks',
+            style: TextStyle(fontSize: 13),
+          ),
+          onExpansionChanged: (open) {
+            if (open && !_busy && _items == null) _load();
+          },
+          children: _content(),
+        );
+
+  List<Widget> _content() => [
+    if (_busy)
+      const Padding(
+        padding: EdgeInsets.only(bottom: 12),
+        child: Text('Loading execution context…'),
+      ),
+    if (_error != null)
+      Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(_error!),
+          TextButton(onPressed: _load, child: const Text('Retry')),
+        ],
+      ),
+    if (_items != null) ...[
+      _ContextSection(
+        title: widget.flat
+            ? 'Knowledge supplied (${_items!.length})'
+            : 'Knowledge supplied',
+        empty: 'No stored knowledge was supplied.',
+        children: [
+          for (final item in _items!)
+            _ContextItem(
+              key: ValueKey(item['id'] ?? item['snapshot']['id']),
+              title: widget.flat
+                  ? item['snapshot']['title'] as String
+                  : '${item['snapshot']['title']} · Version ${item['version']}',
+              subtitle: widget.flat
+                  ? [
+                      if (item['snapshot']['type'] != null)
+                        item['snapshot']['type'],
+                      'Version ${item['version']}',
+                      if (item['snapshot']['verificationStatus'] != null)
+                        item['snapshot']['verificationStatus'],
+                    ].join(' · ')
+                  : null,
+              content: item['snapshot']['content'] as String,
+              metadata: [
+                if (item['snapshot']['referenceOnly'] == true)
+                  'Reference from another environment or origin',
+                if (!widget.flat &&
+                    item['snapshot']['verificationStatus'] != null)
+                  item['snapshot']['verificationStatus'],
+                if (widget.flat)
+                  if (item['snapshot']['confidence'] case final num confidence)
+                    'Confidence ${(confidence * 100).round()}%',
+                if (item['snapshot']['stale'] == true) 'May be outdated',
+                if (item['createdAt'] != null) 'Retrieved ${item['createdAt']}',
+              ].join(' · '),
             ),
-          ],
-        ),
-        if (_error != null) Text(_error!),
-        if (_items != null && _items!.isEmpty)
-          const Text('No stored knowledge was supplied to this run.'),
-        for (final item in _items ?? <Map<String, dynamic>>[])
-          AppDisclosure(
-            title: '${item['snapshot']['title']} · Version ${item['version']}',
-            children: [
-              SelectableText(item['snapshot']['content'] as String),
-              Text(
-                '${item['snapshot']['referenceOnly'] == true ? 'Reference from another environment or origin · ' : ''}${item['snapshot']['verificationStatus']}${item['snapshot']['stale'] == true ? ' · May be outdated' : ''} · Retrieved ${item['createdAt']}',
-              ),
-            ],
-          ),
-        if (_items != null) ...[
-          Text(
-            'Candidate patches supplied',
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
+        ],
+      ),
+      _ContextSection(
+        title: widget.flat
+            ? 'Candidate patches supplied (${_patches.length})'
+            : 'Candidate patches supplied',
+        empty: 'No candidate patches were supplied.',
+        children: [
           for (final patch in _patches)
-            AppDisclosure(
-              title:
-                  '${patch['snapshot']['proposal']['title']} · ${patch['snapshot']['scopePath']}',
-              children: [
-                SelectableText(
-                  patch['snapshot']['proposal']['content'] as String,
-                ),
-              ],
+            _ContextItem(
+              key: ValueKey(patch['id']),
+              title: patch['snapshot']['proposal']['title'] as String,
+              subtitle: [
+                if (patch['snapshot']['scopePath'] != null)
+                  patch['snapshot']['scopePath'],
+                if (widget.flat) 'Candidate',
+                if (widget.flat && patch['snapshot']['operation'] != null)
+                  patch['snapshot']['operation'],
+              ].join(' · '),
+              metadata: widget.flat && patch['snapshot']['id'] != null
+                  ? 'Patch ID · ${patch['snapshot']['id']}'
+                  : null,
+              content: patch['snapshot']['proposal']['content'] as String,
             ),
-          if (_patches.isEmpty)
-            const Text('No candidate patches were supplied.'),
-          Text(
-            'Patch checks from this run',
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
+        ],
+      ),
+      _ContextSection(
+        title: widget.flat
+            ? 'Patch checks (${_verifications.length})'
+            : 'Patch checks',
+        empty: 'No patch checks were reported.',
+        children: [
           for (final check in _verifications)
             KnowledgeVerificationCard(verification: check, showPatchId: true),
-          if (_verifications.isEmpty)
-            const Text('No patch checks were reported.'),
         ],
-      ],
-    ),
+      ),
+    ],
+  ];
+}
+
+class _ContextSection extends StatelessWidget {
+  const _ContextSection({
+    required this.title,
+    required this.empty,
+    required this.children,
+  });
+  final String title;
+  final String empty;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Divider(height: 1, color: RelayTokens.border),
+      Padding(
+        padding: const EdgeInsets.only(top: 10, bottom: 4),
+        child: Text(
+          title,
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+      ),
+      if (children.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text(
+            empty,
+            style: const TextStyle(fontSize: 12, color: RelayTokens.muted),
+          ),
+        )
+      else
+        ...children,
+    ],
+  );
+}
+
+class _ContextItem extends StatelessWidget {
+  const _ContextItem({
+    super.key,
+    required this.title,
+    required this.content,
+    this.subtitle,
+    this.metadata,
+  });
+  final String title;
+  final String content;
+  final String? subtitle;
+  final String? metadata;
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    tilePadding: EdgeInsets.zero,
+    childrenPadding: const EdgeInsets.only(bottom: 12),
+    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+    shape: const Border(),
+    collapsedShape: const Border(),
+    title: Text(title, style: const TextStyle(fontSize: 13)),
+    subtitle: subtitle == null
+        ? null
+        : Text(
+            subtitle!,
+            style: const TextStyle(fontSize: 12, color: RelayTokens.muted),
+          ),
+    children: [
+      SelectableText(content),
+      if (metadata != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            metadata!,
+            style: const TextStyle(fontSize: 12, color: RelayTokens.muted),
+          ),
+        ),
+    ],
   );
 }

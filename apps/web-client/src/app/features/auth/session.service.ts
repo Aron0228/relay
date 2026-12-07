@@ -8,7 +8,9 @@ declare const API_BASE_URL: string;
 @Injectable({ providedIn: 'root' })
 export class SessionService {
   private readonly http = inject(HttpClient);
+
   private restoring?: Promise<Record<string, unknown> | null>;
+
   readonly profile = signal<Record<string, unknown> | null>(null);
   readonly error = signal('');
 
@@ -26,6 +28,7 @@ export class SessionService {
 
   clear(): void {
     this.profile.set(null);
+
     this.restoring = Promise.resolve(null);
   }
 

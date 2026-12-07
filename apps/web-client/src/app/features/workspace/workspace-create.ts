@@ -56,9 +56,11 @@ import { WorkspaceAvatarUpload } from './components/workspace-avatar-upload';
 export class WorkspaceCreate {
   private readonly workspaces = inject(WorkspaceService);
   private readonly router = inject(Router);
+
   protected name = '';
   protected file: File | null = null;
   protected createdId = '';
+
   protected readonly busy = signal(false);
   protected readonly error = signal('');
 
@@ -70,8 +72,11 @@ export class WorkspaceCreate {
 
     try {
       if (!this.createdId) this.createdId = (await this.workspaces.create(this.name.trim())).id;
+
       if (this.file) await this.workspaces.uploadAvatar(this.createdId, this.file);
+
       await this.workspaces.refresh();
+
       await this.finish();
     } catch {
       this.error.set(

@@ -5,9 +5,11 @@ import { GeneralTask, GeneralTestDetail, TestSchedule } from './general-testing.
 @Injectable({ providedIn: 'root' })
 export class GeneralTestingApi {
   private readonly workspaces = inject(WorkspaceService);
+
   schedules(id: string) {
     return this.workspaces.request<TestSchedule[]>('GET', `/workspaces/${id}/test-schedules`);
   }
+
   save(
     id: string,
     body: Omit<TestSchedule, 'id' | 'nextRunAt' | 'lastError'>,
@@ -19,21 +21,25 @@ export class GeneralTestingApi {
       body,
     );
   }
+
   remove(id: string, scheduleId: string) {
     return this.workspaces.request<void>(
       'DELETE',
       `/workspaces/${id}/test-schedules/${scheduleId}`,
     );
   }
+
   list(id: string) {
     return this.workspaces.request<GeneralTask[]>('GET', `/workspaces/${id}/general-tests`);
   }
+
   detail(id: string, taskId: string) {
     return this.workspaces.request<GeneralTestDetail>(
       'GET',
       `/workspaces/${id}/general-tests/${taskId}`,
     );
   }
+
   cancel(id: string, taskId: string) {
     return this.workspaces.request<void>(
       'POST',
@@ -41,6 +47,7 @@ export class GeneralTestingApi {
       {},
     );
   }
+
   decide(
     id: string,
     taskId: string,

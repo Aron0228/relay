@@ -1,6 +1,7 @@
 import {
   Component,
   input,
+  output,
   computed,
   signal,
   viewChild,
@@ -12,13 +13,15 @@ import {
 import { DatePipe } from '@angular/common';
 import { DashboardSnapshot } from '../dashboard.models';
 
+const horizontalPadding = 32 + 12;
+
 @Component({
   selector: 'app-daily-chart',
   imports: [DatePipe],
   template: ` <figure>
     <figcaption>
       <h2>Run activity</h2>
-      <div class="legend">
+      <div class="legend" [class.compact-state]="compactState()">
         <span><i class="runs-key"></i>Runs</span
         ><span><i class="failed-key"></i>Technical failures</span>
         @if (hasMissing()) {
@@ -35,7 +38,28 @@ import { DashboardSnapshot } from '../dashboard.models';
         }}
       </p>
     }
-    <div class="plot" #plot [class.no-activity]="!hasActivity() && !hasMissing()">
+    @if (!hasActivity() && !hasMissing()) {
+      <button class="change-period" type="button" (click)="changePeriod.emit()">
+        Change period
+      </button>
+    } @else if (points().length === 1 && points()[0].values; as day) {
+      <dl class="single-day">
+        <div>
+          <dt>Runs</dt>
+          <dd>{{ day.runs }}</dd>
+        </div>
+        <div>
+          <dt>Technical failures</dt>
+          <dd>{{ day.failed }}</dd>
+        </div>
+      </dl>
+    }
+    <div
+      class="plot"
+      #plot
+      [class.no-activity]="!hasActivity() && !hasMissing()"
+      [class.compact-state]="compactState()"
+    >
       @if (!hasActivity() && !hasMissing()) {
         <div class="zero-period">
           <span>{{ data().since + 'T00:00:00Z' | date: 'MMM d' : 'UTC' }}</span
@@ -45,7 +69,7 @@ import { DashboardSnapshot } from '../dashboard.models';
       <svg
         [attr.viewBox]="'0 0 ' + width() + ' 190'"
         role="group"
-        aria-label="Daily runs. Use left and right arrows to inspect dates."
+        aria-label="Daily runs, including technical failures. Use left and right arrows to inspect dates."
       >
         @for (tick of ticks(); track tick) {
           <line
@@ -139,7 +163,7 @@ import { DashboardSnapshot } from '../dashboard.models';
         </div>
       }
     </div>
-    <details>
+    <details [class.no-activity]="!hasActivity() && !hasMissing()">
       <summary>View daily values <span>UTC</span></summary>
       <div class="table">
         <table>
@@ -168,8 +192,11 @@ import { DashboardSnapshot } from '../dashboard.models';
   styleUrl: './daily-chart.css',
 })
 export class DailyChart {
+  readonly changePeriod = output<void>();
   readonly data = input.required<DashboardSnapshot>();
+
   protected readonly width = signal(720);
+
   private readonly plot = viewChild<ElementRef<HTMLElement>>('plot');
   private readonly destroy = inject(DestroyRef);
 
@@ -179,10 +206,14 @@ export class DailyChart {
 
       if (!element || typeof ResizeObserver === 'undefined') return;
 
-      const observer = new ResizeObserver(([entry]) =>
-        this.width.set(Math.max(240, entry.contentRect.width)),
-      );
+      const observer = new ResizeObserver(([entry]) => {
+        const width = entry.contentRect.width;
+
+        // The mobile summary hides the plot, which the observer measures as zero.
+        if (width > horizontalPadding) this.width.set(width);
+      });
       observer.observe(element);
+
       this.destroy.onDestroy(() => observer.disconnect());
     });
   }
@@ -193,6 +224,7 @@ export class DailyChart {
     const data = this.data(),
       start = Date.parse(data.since),
       end = Date.parse(data.until);
+
     const values = new Map(data.days.map((day) => [day.day, day]));
     const count = Math.min(90, Math.max(0, Math.round((end - start) / 86400000)));
 
@@ -211,6 +243,7 @@ export class DailyChart {
   protected readonly ticks = computed(() => {
     const max = this.maximum(),
       step = Math.max(1, Math.ceil(max / 4));
+
     return [
       ...new Set([
         0,
@@ -219,8 +252,10 @@ export class DailyChart {
       ]),
     ];
   });
-  protected readonly step = computed(() => (this.width() - 44) / Math.max(1, this.points().length));
-  protected readonly barWidth = computed(() => Math.min(32, Math.max(2, this.step() * 0.55)));
+  protected readonly step = computed(
+    () => (this.width() - horizontalPadding) / Math.max(1, this.points().length),
+  );
+  protected readonly barWidth = computed(() => Math.min(32, this.step() * 0.72));
   protected readonly dateTicks = computed(() =>
     [
       ...new Set([
@@ -240,7 +275,11 @@ export class DailyChart {
   protected readonly hasActivity = computed(() =>
     this.points().some((day) => (day.values?.runs ?? 0) > 0),
   );
+  protected readonly compactState = computed(
+    () => !this.hasMissing() && (!this.hasActivity() || this.points().length === 1),
+  );
   protected readonly hasMissing = computed(() => this.points().some((day) => !day.values));
+
   protected x(index: number) {
     return 32 + (index + 0.5) * this.step() - this.barWidth() / 2;
   }
@@ -254,11 +293,14 @@ export class DailyChart {
   protected navigate(event: KeyboardEvent, index: number) {
     if (event.key === 'Escape') {
       this.active.set(null);
+
       return;
     }
+
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' '].includes(event.key)) return;
 
     event.preventDefault();
+
     const next =
       event.key === 'Home'
         ? 0
@@ -271,9 +313,12 @@ export class DailyChart {
                 index + (event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0),
               ),
             );
+
     this.focusIndex.set(next);
     this.active.set(next);
+
     const group = event.currentTarget as SVGGElement;
+
     group.parentElement?.querySelectorAll<SVGGElement>('[role="button"]')[next]?.focus();
   }
 }

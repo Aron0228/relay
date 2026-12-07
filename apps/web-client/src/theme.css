@@ -12,12 +12,12 @@
   --color-border: #303238;
   --color-text: #f5f5f6;
   --color-muted: #a5a7ae;
-  --color-logo: #777a80;
   --color-button: #f5f5f6;
   --color-button-text: #17181b;
   --color-button-hover: #dedfe3;
   --color-focus: var(--color-primary);
   --color-success: #8fd5b1;
+  --color-warning: #e6c084;
   --color-error: #ffb4ab;
 
   --space-small: 12px;

@@ -92,6 +92,7 @@ export class ScheduleForm implements OnInit {
   readonly schedule = input<TestSchedule | null>(null);
   readonly busy = input(false);
   readonly submitted = output<Omit<TestSchedule, 'id' | 'nextRunAt' | 'lastError'>>();
+
   protected data = {
     name: '',
     environmentId: '',
@@ -100,8 +101,10 @@ export class ScheduleForm implements OnInit {
     instructions: '',
     enabled: true,
   };
+
   ngOnInit() {
     const item = this.schedule();
+
     if (item)
       this.data = {
         name: item.name,

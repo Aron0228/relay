@@ -66,13 +66,17 @@ export class SpeechInput implements OnDestroy {
   readonly value = model('');
   readonly disabled = input(false);
   readonly active = output<boolean>();
+
   protected readonly listening = signal(false);
   protected readonly error = signal('');
   protected readonly mic = LucideMic;
   protected readonly stop = LucideSquare;
+
   private readonly factory =
     (window as SpeechWindow).SpeechRecognition ?? (window as SpeechWindow).webkitSpeechRecognition;
+
   protected readonly supported = Boolean(this.factory && window.isSecureContext);
+
   private recognition?: Recognition;
   private lastTranscript = '';
 
@@ -80,6 +84,7 @@ export class SpeechInput implements OnDestroy {
     effect(() => {
       if (this.listening() && (this.disabled() || this.value() !== this.lastTranscript)) {
         this.recognition?.abort();
+
         this.setListening(false);
       }
     });
@@ -88,15 +93,22 @@ export class SpeechInput implements OnDestroy {
   protected toggle() {
     if (this.listening()) {
       this.recognition?.stop();
+
       return;
     }
+
     if (!this.factory || !this.supported || this.disabled()) return;
 
     this.error.set('');
+
     const prefix = this.value().trimEnd();
+
     this.lastTranscript = this.value();
+
     const recognition = new this.factory();
+
     this.recognition = recognition;
+
     recognition.lang = navigator.language;
     recognition.continuous = true;
     recognition.interimResults = true;
@@ -105,7 +117,9 @@ export class SpeechInput implements OnDestroy {
         .map((result) => result[0].transcript)
         .join(' ')
         .trim();
+
       this.lastTranscript = [prefix, transcript].filter(Boolean).join(' ').slice(0, 4000);
+
       this.value.set(this.lastTranscript);
     };
     recognition.onerror = (event) => {
@@ -118,12 +132,14 @@ export class SpeechInput implements OnDestroy {
               : 'Dictation is unavailable. Please try again.',
         );
       }
+
       this.setListening(false);
     };
     recognition.onend = () => this.setListening(false);
 
     try {
       recognition.start();
+
       this.setListening(true);
     } catch {
       this.error.set('Dictation could not start. Please try again.');
@@ -133,6 +149,7 @@ export class SpeechInput implements OnDestroy {
 
   private setListening(value: boolean) {
     this.listening.set(value);
+
     this.active.emit(value);
   }
 
@@ -141,6 +158,7 @@ export class SpeechInput implements OnDestroy {
       this.recognition.onresult = null;
       this.recognition.onerror = null;
       this.recognition.onend = null;
+
       this.recognition.abort();
     }
   }

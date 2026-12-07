@@ -26,6 +26,37 @@ export class WorkerCapacityService {
     }
   }
 
+  async snapshot(queue: string, workspaceId: string): Promise<{
+    slotLimit: number;
+    occupiedSlots: number;
+    admissionSlots: number;
+    queuedRuns: number;
+  }> {
+    // Match claim(): a reservation counts until recovery or cleanup releases its token.
+    const [counts] = (await this.runs.execute(
+      `SELECT
+         (SELECT count(*) FROM execution.worker_slot s
+          WHERE s.queue_name = $1 AND s.token IS NOT NULL) AS "poolOccupied",
+         (SELECT count(*) FROM execution.worker_slot s JOIN execution.run r ON r.id = s.run_id
+          WHERE s.queue_name = $1 AND s.token IS NOT NULL AND r.workspace_id = $2) AS "workspaceOccupied",
+         (SELECT count(*) FROM execution.run
+          WHERE workspace_id = $2 AND status = 'queued') AS "queuedRuns"`,
+      [queue, workspaceId],
+    )) as {poolOccupied: string; workspaceOccupied: string; queuedRuns: string}[];
+    const workspaceLimit = this.workspaceLimits[workspaceId] ?? this.workspaceLimit;
+    const occupiedSlots = Number(counts.workspaceOccupied);
+
+    return {
+      slotLimit: Math.min(this.globalLimit, workspaceLimit),
+      occupiedSlots,
+      admissionSlots: Math.max(
+        0,
+        Math.min(this.globalLimit - Number(counts.poolOccupied), workspaceLimit - occupiedSlots),
+      ),
+      queuedRuns: Number(counts.queuedRuns),
+    };
+  }
+
   async register(queue: string, id: string): Promise<void> {
     await this.runs.execute(
       `INSERT INTO execution.worker_slot (queue_name, run_id)

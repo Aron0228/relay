@@ -1,12 +1,17 @@
 import { GeneralTestingPage } from '../../general-testing/general-testing';
 import { EnvironmentKnowledge } from './environment-knowledge';
 import { SelectField } from '../../../shared/select-field';
-import { Component, inject, input, OnInit, signal } from '@angular/core';
-import { LucideDynamicIcon, LucideInfo } from '@lucide/angular';
+import { Component, computed, inject, input, OnInit, output, signal } from '@angular/core';
+import { LucideDynamicIcon, LucideInfo, LucideChevronRight, LucideEllipsis } from '@lucide/angular';
 import { HttpErrorResponse } from '@angular/common/http';
 import { SessionService } from '../../auth/session.service';
+import { WorkspaceAvatar } from './workspace-avatar';
 import { WorkspaceAvatarUpload } from './workspace-avatar-upload';
-import { WorkspaceSettingsTabs, WorkspaceSettingsTab } from './workspace-settings-tabs';
+import {
+  WorkspaceSettingsTabs,
+  WorkspaceSettingsTab,
+  WORKSPACE_SETTINGS_GROUPS,
+} from './workspace-settings-tabs';
 import { WorkspaceSidePanel } from './workspace-side-panel';
 import { WorkspaceGithubSettings } from './workspace-github-settings';
 import { FormsModule } from '@angular/forms';
@@ -24,6 +29,7 @@ import {
     LucideDynamicIcon,
     FormsModule,
     WorkspaceAvatarUpload,
+    WorkspaceAvatar,
     WorkspaceSettingsTabs,
     WorkspaceSidePanel,
     WorkspaceGithubSettings,
@@ -36,16 +42,46 @@ import {
       <p class="error" role="alert">{{ error() }}</p>
     }
     @if (settings() && workspaces.active(); as workspace) {
-      <app-workspace-settings-tabs [selected]="tab()" (changed)="tab.set($event)" />
-      <div class="settings-panel" [attr.aria-busy]="busy()">
+      @if (mobile() && !mobileSection()) {
+        <div class="settings-identity">
+          <app-workspace-avatar [name]="workspace.name" [url]="workspace.avatarUrl ?? null" />
+          <strong>{{ workspace.name }}</strong>
+        </div>
+        <nav class="settings-destinations" aria-label="Workspace settings sections">
+          @for (group of groups; track group.label) {
+            <h2>{{ group.label }}</h2>
+            @for (item of group.items; track item.id) {
+              <button
+                type="button"
+                class="settings-destination"
+                [attr.data-settings-section]="item.id"
+                (click)="sectionOpened.emit(item.id)"
+              >
+                <svg [lucideIcon]="item.icon" [size]="19" aria-hidden="true"></svg>
+                <span>{{ item.label }}</span>
+                <svg [lucideIcon]="chevronIcon" [size]="17" aria-hidden="true"></svg>
+              </button>
+            }
+          }
+        </nav>
+      }
+      @if (!mobile()) {
+        <app-workspace-settings-tabs [selected]="tab()" (changed)="tab.set($event)" />
+      }
+      <div
+        class="settings-panel"
+        [class.mobile-settings]="mobile()"
+        [hidden]="mobile() && !mobileSection()"
+        [attr.aria-busy]="busy()"
+      >
         <section
-          role="tabpanel"
+          [attr.role]="mobile() ? null : 'tabpanel'"
           id="workspace-settings-general"
-          aria-labelledby="workspace-settings-tab-general"
-          [hidden]="tab() !== 'general'"
+          [attr.aria-labelledby]="mobile() ? null : 'workspace-settings-tab-general'"
+          [hidden]="visibleSection() !== 'general'"
           tabindex="0"
         >
-          <div class="section-heading">
+          <div class="section-heading desktop-heading">
             <div>
               <h2>Workspace details</h2>
               <p>Manage your workspace’s name and image.</p>
@@ -88,7 +124,7 @@ import {
             </form>
             <div class="danger-zone">
               <div>
-                <h3>Delete workspace</h3>
+                <h3>{{ mobile() ? 'Danger zone' : 'Delete workspace' }}</h3>
                 <p>Remove access to this workspace. Previous runs are retained.</p>
               </div>
               <button class="danger" [disabled]="busy()" (click)="deleteWorkspace()">
@@ -103,16 +139,16 @@ import {
           }
         </section>
         <section
-          role="tabpanel"
+          [attr.role]="mobile() ? null : 'tabpanel'"
           id="workspace-settings-members"
-          aria-labelledby="workspace-settings-tab-members"
-          [hidden]="tab() !== 'members'"
+          [attr.aria-labelledby]="mobile() ? null : 'workspace-settings-tab-members'"
+          [hidden]="visibleSection() !== 'members'"
           tabindex="0"
         >
           <div class="section-heading">
-            <div>
-              <h2>Members</h2>
-              <p>People with access to this workspace.</p>
+            <div class="desktop-heading">
+              <h2 class="desktop-heading">Members</h2>
+              <p class="desktop-heading">People with access to this workspace.</p>
             </div>
             @if (workspaces.admin()) {
               <button class="primary" (click)="openInvitation()">Invite member</button>
@@ -121,9 +157,12 @@ import {
           <div class="item-list">
             @for (member of members(); track member.userId) {
               <div class="member-row">
-                <span class="member-avatar" aria-hidden="true">{{
-                  member.username.charAt(0).toUpperCase()
-                }}</span>
+                <app-workspace-avatar
+                  class="member-avatar"
+                  [name]="member.username"
+                  [url]="memberAvatarUrl(member)"
+                  [publicImage]="true"
+                />
                 <div class="identity">
                   <strong>{{ member.username }}</strong
                   ><span>{{
@@ -156,16 +195,18 @@ import {
           }
         </section>
         <section
-          role="tabpanel"
+          [attr.role]="mobile() ? null : 'tabpanel'"
           id="workspace-settings-environments"
-          aria-labelledby="workspace-settings-tab-environments"
-          [hidden]="tab() !== 'environments'"
+          [attr.aria-labelledby]="mobile() ? null : 'workspace-settings-tab-environments'"
+          [hidden]="visibleSection() !== 'environments'"
           tabindex="0"
         >
           <div class="section-heading">
-            <div>
-              <h2>Environments</h2>
-              <p>Configure the sites that can be tested in this workspace.</p>
+            <div class="desktop-heading">
+              <h2 class="desktop-heading">Environments</h2>
+              <p class="desktop-heading">
+                Configure the sites that can be tested in this workspace.
+              </p>
             </div>
             @if (workspaces.admin()) {
               <button class="primary" (click)="newEnvironment()">New environment</button>
@@ -175,29 +216,78 @@ import {
             @for (environment of environments(); track environment.id) {
               <div class="row environment-row">
                 <div class="identity">
-                  <strong>{{ environment.name }}</strong
-                  ><span>{{
-                    environment.baseUrl || 'PR preview · URL supplied in the command'
-                  }}</span>
-                  <span
-                    >{{ environment.repositoryName || repositoryName(environment.repositoryId)
-                    }}{{ environment.isDefault ? ' · Default test environment' : '' }}</span
-                  >
+                  <strong>{{ environment.name }}</strong>
+                  @if (mobile()) {
+                    @if (environment.isDefault || !environment.baseUrl) {
+                      <span class="classification">{{
+                        environment.isDefault ? 'Default test environment' : 'PR preview'
+                      }}</span>
+                    }
+                    <span>{{
+                      environment.repositoryName || repositoryName(environment.repositoryId)
+                    }}</span>
+                    <span class="environment-url" [title]="environment.baseUrl ?? ''">{{
+                      environment.baseUrl || 'URL supplied in the command'
+                    }}</span>
+                  } @else {
+                    <span>{{
+                      environment.baseUrl || 'PR preview · URL supplied in the command'
+                    }}</span>
+                    <span
+                      >{{ environment.repositoryName || repositoryName(environment.repositoryId)
+                      }}{{ environment.isDefault ? ' · Default test environment' : '' }}</span
+                    >
+                  }
                   @if (environment.allowedOrigins?.length) {
-                    <span>{{ environment.allowedOrigins!.join(', ') }}</span>
+                    @if (mobile()) {
+                      <details class="allowed-websites">
+                        <summary>Allowed websites</summary>
+                        @for (origin of environment.allowedOrigins; track $index) {
+                          <span>{{ origin }}</span>
+                        }
+                      </details>
+                    } @else {
+                      <span>{{ environment.allowedOrigins!.join(', ') }}</span>
+                    }
                   }
                 </div>
                 @if (workspaces.admin()) {
-                  <div class="row-actions">
-                    <button [disabled]="busy()" (click)="editEnvironment(environment)">Edit</button
-                    ><button
-                      class="text-button"
-                      [disabled]="busy()"
-                      (click)="removeEnvironment(environment.id)"
-                    >
-                      Delete
-                    </button>
-                  </div>
+                  @if (mobile()) {
+                    <details class="settings-menu">
+                      <summary [attr.aria-label]="'Options for ' + environment.name">
+                        <svg [lucideIcon]="moreIcon" [size]="18" aria-hidden="true"></svg>
+                      </summary>
+                      <div>
+                        <button
+                          type="button"
+                          [disabled]="busy()"
+                          (click)="closeMenu($event); editEnvironment(environment)"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          [disabled]="busy()"
+                          class="danger"
+                          (click)="closeMenu($event); removeEnvironment(environment.id)"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </details>
+                  } @else {
+                    <div class="row-actions">
+                      <button [disabled]="busy()" (click)="editEnvironment(environment)">
+                        Edit</button
+                      ><button
+                        class="text-button"
+                        [disabled]="busy()"
+                        (click)="removeEnvironment(environment.id)"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  }
                 }
               </div>
             } @empty {
@@ -205,34 +295,35 @@ import {
             }
           </div>
         </section>
-        @if (tab() === 'testing') {
+        @if (visibleSection() === 'testing') {
           <section
-            role="tabpanel"
+            [attr.role]="mobile() ? null : 'tabpanel'"
             id="workspace-settings-testing"
-            aria-labelledby="workspace-settings-tab-testing"
+            [attr.aria-labelledby]="mobile() ? null : 'workspace-settings-tab-testing'"
           >
-            <app-general-testing />
+            <app-general-testing [mobile]="mobile()" />
           </section>
         }
-        @if (tab() === 'knowledge') {
+        @if (visibleSection() === 'knowledge') {
           <section
-            role="tabpanel"
+            [attr.role]="mobile() ? null : 'tabpanel'"
             id="workspace-settings-knowledge"
-            aria-labelledby="workspace-settings-tab-knowledge"
+            [attr.aria-labelledby]="mobile() ? null : 'workspace-settings-tab-knowledge'"
           >
             <app-environment-knowledge
+              [mobile]="mobile()"
               [workspaceId]="workspace.id"
               [environments]="environments()"
             />
           </section>
         }
-        @if (tab() === 'github') {
+        @if (visibleSection() === 'github') {
           <section
-            role="tabpanel"
+            [attr.role]="mobile() ? null : 'tabpanel'"
             id="workspace-settings-github"
-            aria-labelledby="workspace-settings-tab-github"
+            [attr.aria-labelledby]="mobile() ? null : 'workspace-settings-tab-github'"
           >
-            <app-workspace-github-settings />
+            <app-workspace-github-settings [mobile]="mobile()" />
           </section>
         }
       </div>
@@ -350,19 +441,52 @@ import {
 export class WorkspaceManager implements OnInit {
   protected readonly infoIcon = LucideInfo;
   protected readonly workspaces = inject(WorkspaceService);
+
   private readonly sessions = inject(SessionService);
+
+  readonly mobile = input(false);
+  readonly mobileSection = input<WorkspaceSettingsTab | null>(null);
+  readonly sectionOpened = output<WorkspaceSettingsTab>();
+
+  protected readonly groups = WORKSPACE_SETTINGS_GROUPS;
+  protected readonly chevronIcon = LucideChevronRight;
+  protected readonly moreIcon = LucideEllipsis;
+  protected closeMenu(event: Event) {
+    (event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');
+  }
+
+  protected readonly visibleSection = computed(() =>
+    this.mobile() ? this.mobileSection() : this.tab(),
+  );
+
   readonly settings = input(false);
+
   protected readonly tab = signal<WorkspaceSettingsTab>('general');
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly sent = signal<WorkspaceInvitation[]>([]);
   protected readonly members = signal<WorkspaceMember[]>([]);
+
+  protected memberAvatarUrl(member: WorkspaceMember): string | null {
+    if (member.avatarUrl) return member.avatarUrl;
+
+    const profile = this.sessions.profile();
+
+    return profile?.['id'] === member.userId && typeof profile['avatarUrl'] === 'string'
+      ? profile['avatarUrl']
+      : null;
+  }
+
   protected readonly environments = signal<Environment[]>([]);
   protected readonly repositories = signal<{ id: string; fullName: string }[]>([]);
+
   protected avatarFile: File | null = null;
+
   protected readonly panel = signal<'environment' | 'invitation' | 'member' | null>(null);
   protected readonly selectedMember = signal<WorkspaceMember | null>(null);
+
   protected memberRole: 'admin' | 'member' = 'member';
+
   protected panelTitle() {
     return this.panel() === 'environment'
       ? this.environmentId
@@ -379,14 +503,18 @@ export class WorkspaceManager implements OnInit {
 
   protected openInvitation() {
     this.error.set('');
+
     this.email = '';
+
     this.panel.set('invitation');
   }
 
   protected newEnvironment() {
     this.resetEnvironment();
+
     this.error.set('');
     this.panel.set('environment');
+
     void this.loadEnvironmentRepositories();
   }
 
@@ -455,10 +583,13 @@ export class WorkspaceManager implements OnInit {
     await this.workspaces.request('PATCH', this.path(), {
       name: this.name,
     });
+
     if (this.avatarFile) {
       await this.workspaces.uploadAvatar(this.workspaces.active()!.id, this.avatarFile);
+
       this.avatarFile = null;
     }
+
     await this.workspaces.refresh();
   }
 
@@ -471,8 +602,10 @@ export class WorkspaceManager implements OnInit {
 
   protected async invite() {
     await this.workspaces.request('POST', `${this.path()}/invitations`, { email: this.email });
+
     this.email = '';
     this.panel.set(null);
+
     await this.load();
   }
 
@@ -490,7 +623,9 @@ export class WorkspaceManager implements OnInit {
       await this.workspaces.request('PATCH', `${this.path()}/members/${member.userId}`, {
         role: this.memberRole,
       });
+
       this.panel.set(null);
+
       await this.workspaces.refresh();
       await this.load();
     });
@@ -500,9 +635,12 @@ export class WorkspaceManager implements OnInit {
     if (confirm('Remove this member?'))
       void this.perform(async () => {
         await this.workspaces.request('DELETE', `${this.path()}/members/${id}`);
+
         this.panel.set(null);
+
         if (id === String(this.sessions.profile()?.['id'])) {
           this.workspaces.active.set(null);
+
           await this.workspaces.selectAfterRemoval();
         } else {
           await this.workspaces.refresh();
@@ -513,11 +651,14 @@ export class WorkspaceManager implements OnInit {
 
   protected leave() {
     const id = String(this.sessions.profile()?.['id']);
+
     if (confirm('Leave this workspace?'))
       void this.perform(async () => {
         await this.workspaces.request('DELETE', `${this.path()}/members/${id}`);
+
         this.panel.set(null);
         this.workspaces.active.set(null);
+
         await this.workspaces.selectAfterRemoval();
       });
   }
@@ -526,7 +667,9 @@ export class WorkspaceManager implements OnInit {
     if (confirm('Delete this workspace? Existing history will be retained.'))
       void this.perform(async () => {
         await this.workspaces.request('DELETE', this.path());
+
         this.workspaces.active.set(null);
+
         await this.workspaces.selectAfterRemoval();
       });
   }
@@ -536,6 +679,7 @@ export class WorkspaceManager implements OnInit {
       const connection = await this.workspaces.request<{
         repositories: { id: string; fullName: string }[];
       }>('GET', `${this.path()}/github`);
+
       this.repositories.set(connection.repositories);
     } catch {
       this.error.set('Could not load repositories. Please try again.');
@@ -551,7 +695,9 @@ export class WorkspaceManager implements OnInit {
   protected editEnvironment(environment: Environment) {
     this.error.set('');
     this.panel.set('environment');
+
     void this.loadEnvironmentRepositories();
+
     this.environmentId = environment.id;
     this.environmentName = environment.name;
     this.baseUrl = environment.baseUrl ?? '';
@@ -581,8 +727,10 @@ export class WorkspaceManager implements OnInit {
           .filter(Boolean),
       },
     );
+
     this.resetEnvironment();
     this.panel.set(null);
+
     await this.load();
   }
 

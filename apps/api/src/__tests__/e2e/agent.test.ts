@@ -129,7 +129,6 @@ describe('AI browser workers (e2e)', () => {
     vi.stubEnv('REDIS_PASSWORD', process.env.REDIS_TEST_PASSWORD);
     vi.stubEnv('WORKER_QUEUE_NAME', queueName);
     vi.stubEnv('WORKER_VIDEO_DIR', directory);
-    vi.stubEnv('AI_ALLOWED_ORIGINS', `http://127.0.0.1:${address.port}`);
     vi.stubEnv('WORKER_EXAMPLE_URL', `http://127.0.0.1:${address.port}`);
     vi.stubEnv('WORKER_CONCURRENCY', '1');
     vi.stubEnv('WORKER_TIMEOUT_SECONDS', '30');

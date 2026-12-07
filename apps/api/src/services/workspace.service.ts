@@ -3,7 +3,7 @@ import {IsolationLevel, repository, Transaction} from '@loopback/repository';
 import {HttpErrors} from '@loopback/rest';
 import {IAM_ACTION, IAM_RESOURCE_TYPE} from '../authorization/types';
 import {IamAuthorizationService} from './iam-authorization.service';
-import {allowedOrigins, approvedUrl} from '../ai/config';
+import {normalizeTargetUrl} from '../ai/config';
 import {
   environmentTarget,
   normalizeEnvironmentOrigin,
@@ -217,13 +217,16 @@ export class WorkspaceService {
     });
     const users = await this.users.find({
       where: {id: {inq: members.map(member => member.userId)}},
+      fields: {id: true, username: true, avatarUrl: true},
     });
+    const profiles = new Map(users.map(user => [user.id, user]));
 
     return members.map(member => ({
       ...member.toJSON(),
       userId: member.userId,
       isOwner: member.userId === workspace.createdBy,
-      username: users.find(user => user.id === member.userId)?.username,
+      username: profiles.get(member.userId)?.username,
+      avatarUrl: profiles.get(member.userId)?.avatarUrl ?? null,
     }));
   }
 
@@ -448,7 +451,7 @@ export class WorkspaceService {
     let origins: string[] | undefined;
 
     try {
-      if (data.baseUrl) baseUrl = approvedUrl(data.baseUrl, allowedOrigins());
+      if (data.baseUrl) baseUrl = normalizeTargetUrl(data.baseUrl);
       if (data.allowedOrigins)
         origins = [
           ...new Set(data.allowedOrigins.map(normalizeEnvironmentOrigin)),

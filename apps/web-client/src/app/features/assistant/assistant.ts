@@ -1,21 +1,28 @@
 import {
   Component,
+  Injector,
+  afterNextRender,
   DestroyRef,
   ElementRef,
+  TemplateRef,
   computed,
   effect,
   inject,
   signal,
   viewChild,
 } from '@angular/core';
+import { Location } from '@angular/common';
+import { ActivatedRoute, Router } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   LucideDynamicIcon,
-  LucidePanelLeft,
   LucideSparkle,
   LucideArrowDown,
   LucideX,
+  LucideRotateCcwClock,
+  LucidePlus,
 } from '@lucide/angular';
 import { IconButton } from '../../shared/icon-button';
 import { AppButton } from '../../shared/app-button';
@@ -37,49 +44,84 @@ import { AssistantSidebar, ConversationAction } from './assistant-sidebar';
     AssistantMessageCard,
     AssistantComposer,
   ],
-  template: ` <div
+  template: ` <ng-template #mobileActions>
+      <div class="mobile-actions">
+        @if (!mobileHistory()) {
+          <button
+            appIconButton
+            type="button"
+            class="mobile-action"
+            #mobileHistoryButton
+            aria-label="Conversation history"
+            (click)="showMobileHistory()"
+          >
+            <svg [lucideIcon]="icons.history" [size]="20" aria-hidden="true"></svg>
+          </button>
+          <button
+            appIconButton
+            type="button"
+            class="mobile-action"
+            aria-label="New conversation"
+            [disabled]="creating() || !selected()"
+            (click)="startNew()"
+          >
+            <svg [lucideIcon]="icons.plus" [size]="21" aria-hidden="true"></svg>
+          </button>
+        }
+      </div>
+    </ng-template>
+    @if (mobileHistory()) {
+      <app-assistant-sidebar
+        mobile
+        class="mobile-history"
+        [conversations]="conversations()"
+        [selected]="selected()"
+        [loading]="listLoading()"
+        [error]="listError()"
+        [switchingDisabled]="creating()"
+        (retried)="retryHistory()"
+        (opened)="open($event)"
+        (action)="manage($event)"
+        (dismissed)="closeMobileHistory()"
+      />
+    }
+    <div
+      [hidden]="mobileHistory()"
       class="chat-shell"
       tabindex="-1"
       role="region"
       aria-label="Assistant chat"
-      [class.history-open]="historyOpen()"
-      (keydown.escape)="closeHistory()"
-      (keydown)="shortcut($event)"
     >
-      @if (historyOpen()) {
-        <button
-          class="history-scrim"
-          aria-label="Close conversation history"
-          (click)="closeHistory()"
-        ></button>
-        <aside id="conversation-sidebar">
-          <app-assistant-sidebar
-            [conversations]="conversations()"
-            [selected]="selected()"
-            [modal]="compact()"
-            (created)="startNew()"
-            (opened)="open($event)"
-            (action)="manage($event)"
-          />
-        </aside>
-      }
-      <main class="chat-main" [attr.inert]="compact() && historyOpen() ? '' : null">
-        <header class="chat-header">
-          <div class="header-leading">
-            <button
-              #historyToggle
-              appIconButton
-              type="button"
-              aria-label="Toggle conversation history"
-              aria-controls="conversation-sidebar"
-              [attr.aria-expanded]="historyOpen()"
-              (click)="toggleHistory()"
-            >
-              <svg [lucideIcon]="icons.panel" [size]="18" aria-hidden="true"></svg>
-            </button>
+      <main class="chat-main">
+        @if (!phone()) {
+          <header class="chat-header">
             <h1 class="conversation-name">{{ title() }}</h1>
-          </div>
-        </header>
+            <div class="header-actions">
+              <button
+                #historyToggle
+                appIconButton
+                type="button"
+                aria-label="Conversation history"
+                aria-controls="conversation-history"
+                aria-haspopup="dialog"
+                [attr.aria-expanded]="historyOpen()"
+                (click)="showHistory()"
+              >
+                <svg [lucideIcon]="icons.history" [size]="20" aria-hidden="true"></svg>
+              </button>
+              <button
+                appIconButton
+                type="button"
+                aria-label="New conversation"
+                aria-keyshortcuts="Control+K Meta+K"
+                [disabled]="creating() || !selected()"
+                (click)="startNew()"
+              >
+                <svg [lucideIcon]="icons.plus" [size]="21" aria-hidden="true"></svg>
+              </button>
+            </div>
+          </header>
+        }
         @if (error()) {
           <div class="error-banner" role="alert">
             <span>{{ error() }}</span
@@ -142,7 +184,8 @@ import { AssistantSidebar, ConversationAction } from './assistant-sidebar';
               [(value)]="draft"
               [busy]="busy()"
               [stopping]="stopping()"
-              [disabled]="loading() || otherResponse() || stopping()"
+              [disabled]="loading() || otherResponse() || stopping() || creating()"
+              [multilineEnter]="phone()"
               (submitted)="send($event)"
               (stopped)="stop()"
             />
@@ -150,7 +193,44 @@ import { AssistantSidebar, ConversationAction } from './assistant-sidebar';
         </div>
       </main>
     </div>
-    <dialog #manager aria-labelledby="conversation-dialog-title" (cancel)="management.set(null)">
+    @if (!phone()) {
+      <dialog
+        #historyPanel
+        id="conversation-history"
+        class="history-panel"
+        aria-labelledby="conversation-history-title"
+        (cancel)="$event.preventDefault(); closeHistory()"
+      >
+        <header class="history-header">
+          <h2 id="conversation-history-title">Conversations</h2>
+          <button
+            appIconButton
+            type="button"
+            aria-label="Close conversation history"
+            (click)="closeHistory()"
+            autofocus
+          >
+            <svg [lucideIcon]="icons.close" [size]="20" aria-hidden="true"></svg>
+          </button>
+        </header>
+        <app-assistant-sidebar
+          [conversations]="conversations()"
+          [selected]="selected()"
+          [loading]="listLoading()"
+          [error]="listError()"
+          [switchingDisabled]="creating()"
+          (retried)="retryHistory()"
+          (opened)="open($event)"
+          (action)="manage($event)"
+        />
+      </dialog>
+    }
+    <dialog
+      #manager
+      class="management-dialog"
+      aria-labelledby="conversation-dialog-title"
+      (cancel)="management.set(null)"
+    >
       @if (management(); as action) {
         <form (ngSubmit)="confirmManagement()">
           <h2 id="conversation-dialog-title">
@@ -202,12 +282,39 @@ import { AssistantSidebar, ConversationAction } from './assistant-sidebar';
       }
     </dialog>`,
   styleUrl: './assistant.css',
-  host: { '(window:resize)': 'resized()' },
+  host: {
+    '(window:resize)': 'resized()',
+    '(click)': 'dismissOnBackdrop($event)',
+    '(keydown)': 'shortcut($event)',
+  },
 })
 export class AssistantPage {
   private readonly api = inject(AssistantApi);
   private readonly workspaces = inject(WorkspaceService);
   private readonly destroy = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly mobileHistoryButton = viewChild('mobileHistoryButton', {
+    read: ElementRef<HTMLButtonElement>,
+  });
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly location = inject(Location);
+  private readonly params = toSignal(this.route.queryParamMap);
+
+  protected readonly phone = signal(globalThis.innerWidth <= 700);
+  protected readonly mobileHistory = computed(
+    () => this.phone() && this.params()?.get('view') === 'conversations',
+  );
+
+  readonly mobileHeaderActions = viewChild<TemplateRef<unknown>>('mobileActions');
+  readonly mobileHeaderTitle = computed(() => (this.mobileHistory() ? 'Conversations' : null));
+  readonly mobileHeaderBackLabel = 'Back to Assistant';
+
+  readonly mobileHeaderBack = () => this.closeMobileHistory();
+
+  protected readonly listLoading = signal(false);
+  protected readonly listError = signal('');
+  protected readonly creating = signal(false);
   protected readonly conversations = signal<Conversation[]>([]);
   protected readonly messages = signal<AssistantMessage[]>([]);
   protected readonly selected = signal<string | null>(null);
@@ -216,19 +323,21 @@ export class AssistantPage {
   protected readonly stopping = signal(false);
   protected readonly reconnecting = signal(false);
   protected readonly pinned = signal(true);
-  protected readonly compact = signal(globalThis.innerWidth <= 1000);
-  protected readonly historyOpen = signal(globalThis.innerWidth > 1000);
+  protected readonly historyOpen = signal(false);
   protected readonly management = signal<ConversationAction | null>(null);
   protected readonly managementBusy = signal(false);
   protected readonly managementError = signal('');
+
   protected renameTitle = '';
   protected draft = '';
+
   protected readonly activeRequest = signal<{
     workspaceId: string;
     id: string;
     content: string;
     requestId: string;
   } | null>(null);
+
   protected readonly title = computed(
     () => this.conversations().find((item) => item.id === this.selected())?.title ?? 'Assistant',
   );
@@ -242,10 +351,11 @@ export class AssistantPage {
     () => !!this.activeRequest() && this.activeRequest()?.id !== this.selected(),
   );
   protected readonly icons = {
-    panel: LucidePanelLeft,
     sparkle: LucideSparkle,
     down: LucideArrowDown,
     close: LucideX,
+    history: LucideRotateCcwClock,
+    plus: LucidePlus,
   };
   protected readonly suggestions = [
     {
@@ -271,28 +381,68 @@ export class AssistantPage {
   private readonly toggle = viewChild('historyToggle', {
     read: ElementRef<HTMLButtonElement>,
   });
+  private readonly historyPanel = viewChild<ElementRef<HTMLDialogElement>>('historyPanel');
   private readonly manager = viewChild<ElementRef<HTMLDialogElement>>('manager');
+
+  private listVersion = 0;
+  private selectionVersion = 0;
   private workspaceId?: string;
   private closed = false;
   private unwatch?: () => void;
   private timer?: ReturnType<typeof setTimeout>;
   private request?: { workspaceId: string; id: string; content: string; requestId: string };
   private draftHistory = new Map<string, string>();
+
   constructor() {
+    let wasHistory = false;
+
+    effect(() => {
+      const history = this.mobileHistory();
+
+      if (wasHistory && !history && this.phone()) {
+        afterNextRender(
+          () => {
+            if (!this.phone() || this.mobileHistory()) return;
+
+            this.mobileHistoryButton()?.nativeElement.focus();
+
+            this.scroll();
+          },
+          { injector: this.injector },
+        );
+      }
+      wasHistory = history;
+    });
     effect(() => {
       const id = this.workspaces.active()?.id;
+
       if (id !== this.workspaceId) {
         this.unwatch?.();
+
         clearTimeout(this.timer);
+
         this.workspaceId = id;
+        this.listVersion++;
+        this.selectionVersion++;
+
+        this.loading.set(false);
+        this.creating.set(false);
+        this.listLoading.set(false);
+        this.listError.set('');
+
+        this.closeManagement();
+
         this.selected.set(null);
         this.messages.set([]);
         this.conversations.set([]);
         this.activeRequest.set(null);
+
         this.draft = '';
         this.request = undefined;
+
         this.draftHistory.clear();
         this.error.set('');
+
         if (id) void this.loadList(id);
       }
     });
@@ -301,13 +451,19 @@ export class AssistantPage {
         '--assistant-viewport-height',
         `${globalThis.visualViewport?.height ?? globalThis.innerHeight}px`,
       );
+
     viewport();
+
     globalThis.visualViewport?.addEventListener('resize', viewport);
+
     this.destroy.onDestroy(() => {
       globalThis.visualViewport?.removeEventListener('resize', viewport);
+
       document.documentElement.style.removeProperty('--assistant-viewport-height');
+
       this.closed = true;
       this.unwatch?.();
+
       clearTimeout(this.timer);
     });
   }
@@ -317,88 +473,178 @@ export class AssistantPage {
   }
 
   private async loadList(workspaceId: string) {
+    const version = ++this.listVersion;
+
+    this.listLoading.set(true);
+    this.listError.set('');
+
     try {
       const items = await this.api.list(workspaceId);
-      if (this.valid(workspaceId)) this.conversations.set(items);
+
+      if (this.valid(workspaceId) && version === this.listVersion) this.conversations.set(items);
     } catch (error) {
-      if (this.valid(workspaceId)) this.fail(error);
+      if (this.valid(workspaceId) && version === this.listVersion)
+        this.listError.set(this.message(error));
+    } finally {
+      if (this.valid(workspaceId) && version === this.listVersion) this.listLoading.set(false);
+    }
+  }
+
+  protected retryHistory() {
+    if (this.workspaceId) void this.loadList(this.workspaceId);
+  }
+
+  protected showMobileHistory() {
+    if (!this.mobileHistory()) {
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { view: 'conversations' },
+        queryParamsHandling: 'merge',
+        state: { assistantHistory: true },
+      });
+    }
+  }
+
+  protected closeMobileHistory() {
+    if (!this.mobileHistory()) return;
+
+    if ((this.location.getState() as { assistantHistory?: boolean } | null)?.assistantHistory) {
+      this.location.back();
+    } else {
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { view: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
     }
   }
 
   protected resized() {
-    const compact = globalThis.innerWidth <= 1000;
-    if (compact !== this.compact()) {
-      this.compact.set(compact);
-      this.historyOpen.set(!compact);
-    }
+    const phone = globalThis.innerWidth <= 700;
+
+    if (phone && !this.phone()) this.closeHistory(false);
+
+    this.phone.set(phone);
   }
 
-  protected toggleHistory() {
-    this.historyOpen.set(!this.historyOpen());
-    if (this.historyOpen() && this.compact())
-      requestAnimationFrame(() =>
-        document.querySelector<HTMLButtonElement>('#conversation-sidebar button')?.focus(),
-      );
+  protected showHistory() {
+    const panel = this.historyPanel()?.nativeElement;
+
+    if (!panel || panel.open) return;
+
+    panel.showModal();
+
+    this.historyOpen.set(true);
   }
 
-  protected closeHistory() {
+  protected closeHistory(restoreFocus = true) {
+    const panel = this.historyPanel()?.nativeElement;
+
+    if (!panel?.open) return;
+
+    panel.close();
+
     this.historyOpen.set(false);
-    this.toggle()?.nativeElement.focus();
+
+    if (restoreFocus) this.toggle()?.nativeElement.focus();
   }
 
-  protected startNew() {
+  protected dismissOnBackdrop(event: MouseEvent) {
+    if (event.target === this.historyPanel()?.nativeElement) this.closeHistory();
+  }
+
+  protected startNew(closeHistory = true) {
+    if (this.creating() || !this.selected()) return;
+    if (closeHistory) {
+      this.closeMobileHistory();
+      this.closeHistory(false);
+    }
+
+    this.selectionVersion++;
+
+    this.loading.set(false);
+    this.reconnecting.set(false);
     this.draftHistory.set(this.selected() ?? 'new', this.draft);
+
     this.unwatch?.();
+
     clearTimeout(this.timer);
+
     this.selected.set(null);
     this.messages.set([]);
     this.draft = '';
     this.error.set('');
     this.pinned.set(true);
-    if (globalThis.innerWidth <= 1000) this.historyOpen.set(false);
-    queueMicrotask(() => this.composer()?.focus());
+
+    if (!this.phone() && closeHistory) queueMicrotask(() => this.composer()?.focus());
   }
 
   protected async open(id: string) {
+    if (this.creating()) return;
+
+    this.closeMobileHistory();
+    this.closeHistory();
+
+    if (id === this.selected()) return;
+
+    const version = ++this.selectionVersion;
+
+    this.reconnecting.set(false);
     this.draftHistory.set(this.selected() ?? 'new', this.draft);
     this.unwatch?.();
+
     clearTimeout(this.timer);
+
     this.selected.set(id);
     this.messages.set([]);
+
     this.draft = this.draftHistory.get(id) ?? '';
+
     this.loading.set(true);
     this.error.set('');
     this.pinned.set(true);
-    if (globalThis.innerWidth <= 1000) this.historyOpen.set(false);
+
     await this.reload();
-    if (this.selected() === id) this.loading.set(false);
+
+    if (version === this.selectionVersion) this.loading.set(false);
+
     this.scroll();
   }
 
   private async reload() {
     const workspaceId = this.workspaceId,
       id = this.selected();
+
     if (!workspaceId || !id) return;
+
+    const version = this.selectionVersion;
     try {
       const detail = await this.api.detail(workspaceId, id);
-      if (!this.valid(workspaceId, id)) return;
+
+      if (!this.valid(workspaceId, id) || version !== this.selectionVersion) return;
+
       this.messages.set(detail.messages);
       this.scroll();
+
       if (detail.messages.some((message) => message.status === 'pending'))
         this.watch(workspaceId, id);
     } catch (error) {
-      if (this.valid(workspaceId, id)) this.fail(error);
+      if (this.valid(workspaceId, id) && version === this.selectionVersion) this.fail(error);
     }
   }
 
   private watch(workspaceId: string, id: string) {
     this.unwatch?.();
+
     this.unwatch = this.api.watch(
       workspaceId,
       id,
       (message) => {
         if (!this.valid(workspaceId, id)) return;
+
         this.reconnecting.set(false);
+
         this.messages.update((items) => {
           const index = items.findIndex(
             (item) =>
@@ -407,9 +653,13 @@ export class AssistantPage {
                 item.requestId === message.requestId &&
                 item.role === message.role),
           );
+
           if (index < 0) return [...items, message];
+
           const result = items.slice();
+
           result[index] = message;
+
           return result;
         });
         this.scroll();
@@ -417,7 +667,9 @@ export class AssistantPage {
       () => {
         if (this.valid(workspaceId, id)) {
           this.reconnecting.set(true);
+
           clearTimeout(this.timer);
+
           this.timer = setTimeout(() => void this.reload(), 2000);
         }
       },
@@ -426,15 +678,37 @@ export class AssistantPage {
 
   protected async send(question: string) {
     const workspaceId = this.workspaceId;
-    if (!workspaceId || !question.trim() || this.busy() || this.otherResponse()) return;
+
+    if (
+      !workspaceId ||
+      !question.trim() ||
+      this.busy() ||
+      this.otherResponse() ||
+      this.creating() ||
+      this.loading()
+    )
+      return;
+
     this.error.set('');
+
     let id = this.selected();
+
     try {
       if (!id) {
+        this.creating.set(true);
+
         const conversation = await this.api.create(workspaceId);
+
         if (!this.valid(workspaceId)) return;
+
         id = conversation.id;
+
+        this.selectionVersion++;
         this.selected.set(id);
+        this.draftHistory.delete('new');
+        this.listVersion++;
+        this.listLoading.set(false);
+        this.creating.set(false);
         this.conversations.update((items) => [conversation, ...items]);
       }
       if (
@@ -444,9 +718,13 @@ export class AssistantPage {
         this.request.content !== question
       )
         this.request = { workspaceId, id, content: question, requestId: crypto.randomUUID() };
+
       const request = this.request;
+
       this.activeRequest.set(request);
+
       this.draft = '';
+
       this.draftHistory.delete(id);
       this.pinned.set(true);
       this.messages.update((items) => [
@@ -472,25 +750,34 @@ export class AssistantPage {
           toolCalls: [],
         },
       ]);
+
       this.scroll();
+
       this.watch(workspaceId, id);
+
       await this.api.send(workspaceId, id, question, request.requestId);
+
       if (this.request === request) this.request = undefined;
       if (this.valid(workspaceId, id)) await this.reload();
       if (this.valid(workspaceId)) await this.loadList(workspaceId);
     } catch (error) {
       if (this.valid(workspaceId, id ?? undefined)) {
         this.fail(error);
+
         if (id) await this.reload();
       }
     } finally {
+      if (!id && this.valid(workspaceId)) this.creating.set(false);
+
       if (this.activeRequest()?.workspaceId === workspaceId && this.activeRequest()?.id === id)
         this.activeRequest.set(null);
+
       if (
         this.valid(workspaceId, id ?? undefined) &&
         !this.messages().some((message) => message.status === 'pending')
       ) {
         this.unwatch?.();
+
         this.reconnecting.set(false);
       }
     }
@@ -499,16 +786,21 @@ export class AssistantPage {
   protected async stop() {
     const workspaceId = this.workspaceId,
       id = this.selected();
-    if (!workspaceId || !id || this.stopping()) return;
+
+    if (!workspaceId || !id || this.stopping() || !this.busy()) return;
+
     this.stopping.set(true);
+
     try {
       await this.api.stop(workspaceId, id);
+
       if (this.valid(workspaceId, id)) {
-        this.activeRequest.set(null);
+        if (this.activeRequest()?.id === id) this.activeRequest.set(null);
+
         await this.reload();
       }
     } catch (error) {
-      this.fail(error);
+      if (this.valid(workspaceId, id)) this.fail(error);
     } finally {
       this.stopping.set(false);
     }
@@ -516,74 +808,102 @@ export class AssistantPage {
 
   protected retry(message: AssistantMessage) {
     const index = this.messages().findIndex((item) => item.id === message.id);
+
     const previous = this.messages()
       .slice(0, index)
       .reverse()
       .find((item) => item.role === 'user');
+
     if (previous) void this.send(previous.content);
   }
 
   protected suggest(prompt: string) {
     this.draft = prompt;
+
     this.composer()?.focus();
   }
 
   protected scrolled() {
     const element = this.history()?.nativeElement;
+
     if (element)
       this.pinned.set(element.scrollHeight - element.scrollTop - element.clientHeight < 100);
   }
 
   protected jumpToLatest() {
     this.pinned.set(true);
+
     this.scroll();
   }
 
   private scroll() {
-    if (!this.pinned()) return;
+    if (!this.pinned() || this.mobileHistory()) return;
+
     requestAnimationFrame(() => {
       if (!this.closed) {
         const element = this.history()?.nativeElement;
+
         if (element) element.scrollTop = element.scrollHeight;
       }
     });
   }
 
   protected shortcut(event: KeyboardEvent) {
+    if (this.mobileHistory() || this.manager()?.nativeElement.open) return;
+
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
+
       this.startNew();
     }
   }
 
   protected manage(action: ConversationAction) {
     this.management.set(action);
+
     this.renameTitle = action.conversation.title;
+
     this.managementError.set('');
-    this.manager()?.nativeElement.showModal();
+
+    requestAnimationFrame(() => {
+      if (this.management() === action) this.manager()?.nativeElement.showModal();
+    });
   }
 
   protected closeManagement() {
-    this.manager()?.nativeElement.close();
+    const dialog = this.manager()?.nativeElement;
+
+    if (dialog?.open) dialog.close();
+
     this.management.set(null);
   }
 
   protected async confirmManagement() {
     const action = this.management(),
       workspaceId = this.workspaceId;
-    if (!action || !workspaceId) return;
+
+    if (!action || !workspaceId || this.managementBusy()) return;
+
     this.managementBusy.set(true);
+
     try {
       if (action.kind === 'rename')
         await this.api.rename(workspaceId, action.conversation.id, this.renameTitle.trim());
       else {
         await this.api.remove(workspaceId, action.conversation.id);
-        if (this.selected() === action.conversation.id) this.startNew();
+
+        if (this.selected() === action.conversation.id && this.valid(workspaceId)) {
+          this.startNew(false);
+
+          this.draftHistory.delete(action.conversation.id);
+        }
       }
-      await this.loadList(workspaceId);
-      this.closeManagement();
+
+      if (this.valid(workspaceId)) await this.loadList(workspaceId);
+
+      if (this.management() === action) this.closeManagement();
     } catch (error) {
-      this.managementError.set(this.message(error));
+      if (this.management() === action) this.managementError.set(this.message(error));
     } finally {
       this.managementBusy.set(false);
     }

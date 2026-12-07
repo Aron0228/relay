@@ -2,6 +2,7 @@ import { Component, input, output } from '@angular/core';
 
 @Component({
   selector: 'app-disclosure',
+  host: { '[class.compact]': 'compact()' },
   template: `
     <details (toggle)="toggle($event)">
       <summary>
@@ -33,6 +34,20 @@ import { Component, input, output } from '@angular/core';
       color: var(--color-muted);
       font-size: 13px;
     }
+    :host(.compact) details {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--color-content);
+    }
+    :host(.compact) summary {
+      min-height: 36px;
+    }
+    :host(.compact) span {
+      margin-top: 4px;
+    }
+    :host(.compact) .body {
+      gap: 10px;
+    }
     .body {
       margin-top: 16px;
       display: grid;
@@ -42,6 +57,7 @@ import { Component, input, output } from '@angular/core';
   `,
 })
 export class Disclosure {
+  readonly compact = input(false);
   readonly title = input.required<string>();
   readonly subtitle = input('');
   readonly opened = output<boolean>();

@@ -11,6 +11,7 @@ import 'workspace_side_panel.dart';
 import 'workspace_image_field.dart';
 import 'workspace_avatar.dart';
 import '../../theme.dart';
+import 'mobile_settings_layout.dart';
 
 class WorkspaceSettings extends StatefulWidget {
   const WorkspaceSettings({
@@ -19,9 +20,15 @@ class WorkspaceSettings extends StatefulWidget {
     required this.workspace,
     required this.onChanged,
     this.api,
+    this.mobile = false,
+    this.currentWorkspace,
+    this.profileAvatarUrl,
   });
   final WorkspaceApi? api;
+  final bool mobile;
+  final Map<String, dynamic>? Function()? currentWorkspace;
   final SessionService sessions;
+  final String? profileAvatarUrl;
   final Map<String, dynamic>? workspace;
   final Future<void> Function() onChanged;
 
@@ -31,17 +38,28 @@ class WorkspaceSettings extends StatefulWidget {
 
 class _WorkspaceSettingsState extends State<WorkspaceSettings> {
   late final _name = TextEditingController(
-    text: widget.workspace?['name'] as String? ?? '',
+    text: _workspace?['name'] as String? ?? '',
   );
   final _detailsForm = GlobalKey<FormState>();
   late final _api = widget.api ?? WorkspaceApi(widget.sessions);
   List<Map<String, dynamic>> _members = [], _sent = [], _environments = [];
   bool _busy = false;
   int _tab = 0;
+  final _revision = ValueNotifier(0);
+  bool _mobileRouteOpen = false;
+  Map<String, dynamic>? get _workspace => widget.currentWorkspace == null
+      ? widget.workspace
+      : widget.currentWorkspace!();
+
+  void _update(VoidCallback fn) {
+    setState(fn);
+    if (_mobileRouteOpen) _revision.value++;
+  }
+
   String? _error;
-  bool get _owner => widget.workspace?['isOwner'] == true;
-  bool get _admin => widget.workspace?['role'] == 'admin';
-  String get _path => '/workspaces/${widget.workspace!['id']}';
+  bool get _owner => _workspace?['isOwner'] == true;
+  bool get _admin => _workspace?['role'] == 'admin';
+  String get _path => '/workspaces/${_workspace!['id']}';
 
   @override
   void initState() {
@@ -53,11 +71,17 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
   void dispose() {
     _name.dispose();
     _api.close();
+    _revision.dispose();
     super.dispose();
   }
 
+  Future<void> _refreshWorkspace() async {
+    await widget.onChanged();
+    if (mounted && _mobileRouteOpen) _revision.value++;
+  }
+
   Future<void> _perform(Future<void> Function() action) async {
-    setState(() {
+    _update(() {
       _busy = true;
       _error = null;
     });
@@ -66,20 +90,20 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
       await action();
     } catch (error) {
       if (mounted) {
-        setState(
+        _update(
           () => _error = error.toString().replaceFirst('Exception: ', ''),
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _update(() => _busy = false);
     }
   }
 
   Future<void> _load() async {
-    final members = widget.workspace == null
+    final members = _workspace == null
         ? <Map<String, dynamic>>[]
         : await _api.list('$_path/members');
-    final environments = widget.workspace == null
+    final environments = _workspace == null
         ? <Map<String, dynamic>>[]
         : await _api.list('$_path/environments');
     final sent = _admin
@@ -87,7 +111,7 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
         : <Map<String, dynamic>>[];
 
     if (mounted) {
-      setState(() {
+      _update(() {
         _members = members;
         _environments = environments;
         _sent = sent;
@@ -95,15 +119,10 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
     }
   }
 
-  Future<Map<String, String>?> _form(
-    String title,
-    Map<String, String> fields,
-  ) async {
-    final controllers = fields.map(
-      (key, value) => MapEntry(key, TextEditingController(text: value)),
-    );
+  Future<Map<String, String>?> _form(String title, Map<String, String> fields) {
+    final values = Map<String, String>.of(fields);
     final formKey = GlobalKey<FormState>();
-    final result = await showWorkspaceSidePanel<Map<String, String>>(
+    return showWorkspaceSidePanel<Map<String, String>>(
       context: context,
       title: title,
       builder: (context) => Form(
@@ -111,11 +130,12 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final field in controllers.entries)
+            for (final field in fields.entries)
               Padding(
                 padding: const EdgeInsets.only(bottom: 24),
                 child: TextFormField(
-                  controller: field.value,
+                  initialValue: field.value,
+                  onSaved: (value) => values[field.key] = value!.trim(),
                   decoration: InputDecoration(
                     labelText: field.key,
                     suffixIcon: field.key == 'E-mail'
@@ -135,13 +155,10 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
               children: [
                 FilledButton(
                   onPressed: () {
-                    if (formKey.currentState!.validate()) {
-                      Navigator.pop(
-                        context,
-                        controllers.map(
-                          (key, value) => MapEntry(key, value.text.trim()),
-                        ),
-                      );
+                    final form = formKey.currentState!;
+                    if (form.validate()) {
+                      form.save();
+                      Navigator.pop(context, values);
                     }
                   },
                   child: const Text('Save'),
@@ -152,14 +169,6 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
         ),
       ),
     );
-
-    // The closing dialog animation still uses its text fields.
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    for (final controller in controllers.values) {
-      controller.dispose();
-    }
-
-    return result;
   }
 
   Future<bool> _confirm(String title) async =>
@@ -186,7 +195,7 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
 
     await _perform(() async {
       await _api.request('PATCH', _path, {'name': _name.text.trim()});
-      await widget.onChanged();
+      await _refreshWorkspace();
     });
   }
 
@@ -282,7 +291,7 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
         await _api.request('PATCH', '$_path/members/${member['userId']}', {
           'role': role,
         });
-        await widget.onChanged();
+        await _refreshWorkspace();
         if (mounted) await _load();
       });
     }
@@ -298,7 +307,13 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
     await _perform(() async {
       await _api.request('DELETE', path);
       if (refreshWorkspace) {
-        await widget.onChanged();
+        final leavesWorkspace =
+            path == _path || path == '$_path/members/${widget.sessions.userId}';
+        if (mounted && _mobileRouteOpen && leavesWorkspace) {
+          Navigator.of(context).pop();
+        }
+        if (!leavesWorkspace && mounted) await _load();
+        await _refreshWorkspace();
       } else {
         await _load();
       }
@@ -306,12 +321,15 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
   }
 
   Widget _heading(String text) => Padding(
-    padding: const EdgeInsets.only(top: 24, bottom: 12),
+    padding: EdgeInsets.only(
+      top: widget.mobile ? 14 : 24,
+      bottom: widget.mobile ? 8 : 12,
+    ),
     child: Text(text, style: Theme.of(context).textTheme.titleMedium),
   );
 
   Widget _settingRow(String title, Widget control) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 20),
+    padding: EdgeInsets.symmetric(vertical: widget.mobile ? 10 : 20),
     child: LayoutBuilder(
       builder: (context, constraints) {
         final label = Text(
@@ -340,23 +358,25 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
   Widget _generalTab() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      _heading('Workspace details'),
-      const Text(
-        'Manage your workspace’s name and image.',
-        style: TextStyle(color: RelayTokens.muted, fontSize: 13),
-      ),
-      const SizedBox(height: 12),
+      if (!widget.mobile) ...[
+        _heading('Workspace details'),
+        const Text(
+          'Manage your workspace’s name and image.',
+          style: TextStyle(color: RelayTokens.muted, fontSize: 13),
+        ),
+        const SizedBox(height: 12),
+      ],
       if (!_admin) ...[
         Row(
           children: [
             WorkspaceAvatar(
-              name: widget.workspace!['name'] as String,
-              url: widget.workspace!['avatarUrl'] as String?,
+              name: _workspace!['name'] as String,
+              url: _workspace!['avatarUrl'] as String?,
               sessions: widget.sessions,
               size: 48,
             ),
             const SizedBox(width: 16),
-            Expanded(child: Text(widget.workspace!['name'] as String)),
+            Expanded(child: Text(_workspace!['name'] as String)),
           ],
         ),
         const SizedBox(height: 16),
@@ -369,37 +389,38 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               WorkspaceImageField(
-                key: ValueKey(widget.workspace!['avatarUrl']),
+                key: ValueKey(_workspace!['avatarUrl']),
                 sessions: widget.sessions,
-                name: widget.workspace!['name'] as String,
-                url: widget.workspace!['avatarUrl'] as String?,
+                name: _workspace!['name'] as String,
+                url: _workspace!['avatarUrl'] as String?,
+                previewSize: widget.mobile ? 52 : 88,
                 onChanged: (image) {
                   if (image == null) return;
 
                   _perform(() async {
                     await _api.uploadAvatar(
-                      widget.workspace!['id'] as String,
+                      _workspace!['id'] as String,
                       image.bytes,
                       image.contentType,
                     );
-                    await widget.onChanged();
+                    await _refreshWorkspace();
                   });
                 },
               ),
-              if (widget.workspace!['avatarUrl'] != null)
+              if (_workspace!['avatarUrl'] != null)
                 TextButton(
                   onPressed: _busy
                       ? null
                       : () => _perform(() async {
                           await _api.request('DELETE', '$_path/avatar');
-                          await widget.onChanged();
+                          await _refreshWorkspace();
                         }),
                   child: const Text('Remove image'),
                 ),
             ],
           ),
         ),
-        const Divider(height: 1),
+        Divider(height: 1, color: widget.mobile ? RelayTokens.border : null),
         Form(
           key: _detailsForm,
           child: Column(
@@ -418,7 +439,10 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                       value?.trim().isNotEmpty == true ? null : 'Required',
                 ),
               ),
-              const Divider(height: 1),
+              Divider(
+                height: 1,
+                color: widget.mobile ? RelayTokens.border : null,
+              ),
               const SizedBox(height: 16),
               Align(
                 alignment: Alignment.centerRight,
@@ -430,9 +454,9 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
             ],
           ),
         ),
-        const SizedBox(height: 40),
+        SizedBox(height: widget.mobile ? 24 : 40),
         const Divider(),
-        _heading('Delete workspace'),
+        _heading(widget.mobile ? 'Danger zone' : 'Delete workspace'),
         const Text(
           'Remove access to this workspace. Previous runs are retained.',
           style: TextStyle(color: RelayTokens.muted, fontSize: 13),
@@ -458,51 +482,29 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
   Widget _membersTab() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Row(
-        children: [
-          Expanded(child: _heading('Members')),
-          if (_admin)
-            FilledButton(
-              onPressed: _busy ? null : _invite,
-              child: const Text('Invite member'),
-            ),
-        ],
-      ),
-      Container(
-        decoration: BoxDecoration(
-          border: Border.all(color: RelayTokens.border),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Column(
+      if (widget.mobile)
+        _mobileAction('Invite member', _admin ? _invite : null)
+      else
+        Row(
           children: [
-            for (final member in _members)
-              ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: RelayTokens.primaryHover,
-                  child: Text(
-                    (member['username'] as String)
-                        .substring(0, 1)
-                        .toUpperCase(),
-                  ),
-                ),
-                title: Text(member['username'] as String),
-                subtitle: Text(
-                  member['isOwner'] == true
-                      ? 'Owner'
-                      : member['role'] == 'admin'
-                      ? 'Admin'
-                      : 'Member',
-                ),
-                trailing: _admin && member['isOwner'] != true
-                    ? OutlinedButton(
-                        onPressed: _busy ? null : () => _editMember(member),
-                        child: const Text('Edit'),
-                      )
-                    : null,
+            Expanded(child: _heading('Members')),
+            if (_admin)
+              FilledButton(
+                onPressed: _busy ? null : _invite,
+                child: const Text('Invite member'),
               ),
           ],
         ),
-      ),
+      if (widget.mobile)
+        _memberRows()
+      else
+        Container(
+          decoration: BoxDecoration(
+            border: Border.all(color: RelayTokens.border),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: _memberRows(),
+        ),
       if (_admin) ...[
         if (_sent.isNotEmpty) _heading('Pending invitations'),
         for (final invitation in _sent)
@@ -535,51 +537,149 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
     ],
   );
 
+  Widget _mobileAction(String title, VoidCallback? action) => action == null
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: FilledButton(
+              onPressed: _busy ? null : action,
+              child: Text(title),
+            ),
+          ),
+        );
+
+  Widget _memberRows() => Column(
+    children: [
+      if (widget.mobile && !_busy && _members.isEmpty)
+        const Text('No members to display.'),
+      for (final member in _members) ...[
+        _memberRow(member),
+        if (widget.mobile) const Divider(height: 1, color: RelayTokens.border),
+      ],
+    ],
+  );
+
+  Widget _memberRow(Map<String, dynamic> member) {
+    final storedUrl = member['avatarUrl'] as String?;
+    final url = storedUrl?.isNotEmpty == true
+        ? storedUrl
+        : member['userId'] == widget.sessions.userId
+        ? widget.profileAvatarUrl
+        : null;
+    final image = url == null || url.isEmpty ? null : NetworkImage(url);
+    return ListTile(
+      contentPadding: widget.mobile ? EdgeInsets.zero : null,
+      leading: CircleAvatar(
+        backgroundColor: widget.mobile
+            ? RelayTokens.selected
+            : RelayTokens.primaryHover,
+        foregroundImage: image,
+        onForegroundImageError: image == null ? null : (_, _) {},
+        child: Text(
+          (member['username'] as String).characters.firstOrNull
+                  ?.toUpperCase() ??
+              '?',
+        ),
+      ),
+      title: Text(member['username'] as String),
+      subtitle: Text(
+        member['isOwner'] == true
+            ? 'Owner'
+            : member['role'] == 'admin'
+            ? 'Admin'
+            : 'Member',
+      ),
+      trailing: _admin && member['isOwner'] != true
+          ? OutlinedButton(
+              onPressed: _busy ? null : () => _editMember(member),
+              child: const Text('Edit'),
+            )
+          : null,
+    );
+  }
+
   Widget _environmentsTab() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _heading('Environments'),
-                const Text(
-                  'Configure the sites that can be tested in this workspace.',
-                  style: TextStyle(color: RelayTokens.muted, fontSize: 13),
-                ),
-              ],
-            ),
-          ),
-          if (_admin)
-            Padding(
-              padding: const EdgeInsets.only(top: 20, left: 12),
-              child: FilledButton(
-                onPressed: _busy ? null : () => _environment(),
-                child: const Text('New environment'),
+      if (widget.mobile)
+        _mobileAction('New environment', _admin ? () => _environment() : null)
+      else
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _heading('Environments'),
+                  const Text(
+                    'Configure the sites that can be tested in this workspace.',
+                    style: TextStyle(color: RelayTokens.muted, fontSize: 13),
+                  ),
+                ],
               ),
             ),
-        ],
-      ),
-      const SizedBox(height: 20),
-      if (_environments.isEmpty) const Text('No environments configured.'),
-      for (final environment in _environments)
+            if (_admin)
+              Padding(
+                padding: const EdgeInsets.only(top: 20, left: 12),
+                child: FilledButton(
+                  onPressed: _busy ? null : () => _environment(),
+                  child: const Text('New environment'),
+                ),
+              ),
+          ],
+        ),
+      if (!widget.mobile) const SizedBox(height: 20),
+      if (!_busy && _environments.isEmpty)
+        const Text('No environments configured.'),
+      for (final environment in _environments) ...[
         ListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(
-            '${environment['name']}${environment['isDefault'] == true ? ' · Default test environment' : ''}',
+            '${environment['name']}${!widget.mobile && environment['isDefault'] == true ? ' · Default test environment' : ''}',
           ),
-          subtitle: Text(
-            [
-              if (environment['repositoryName'] != null)
-                environment['repositoryName'],
-              environment['baseUrl'] ??
-                  'PR preview · URL supplied in the command',
-              ...(environment['allowedOrigins'] as List? ?? []),
-            ].join('\n'),
-          ),
+          subtitle: widget.mobile
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (environment['isDefault'] == true ||
+                        environment['baseUrl'] == null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: SettingsBadge(
+                          environment['isDefault'] == true
+                              ? 'Default test environment'
+                              : 'PR preview',
+                        ),
+                      ),
+                    if (environment['repositoryName']
+                        case final String repository)
+                      Text(repository, softWrap: true),
+                    if (environment['baseUrl'] case final String url)
+                      Tooltip(
+                        message: url,
+                        excludeFromSemantics: true,
+                        child: Text(
+                          url,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      )
+                    else
+                      const Text('URL supplied in the command'),
+                  ],
+                )
+              : Text(
+                  [
+                    if (environment['repositoryName'] != null)
+                      environment['repositoryName'],
+                    environment['baseUrl'] ??
+                        'PR preview · URL supplied in the command',
+                    ...(environment['allowedOrigins'] as List? ?? []),
+                  ].join('\n'),
+                ),
           trailing: _admin
               ? PopupMenuButton<String>(
                   enabled: !_busy,
@@ -600,86 +700,240 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                 )
               : null,
         ),
+        if (widget.mobile &&
+            (environment['allowedOrigins'] as List? ?? []).isNotEmpty)
+          ExpansionTile(
+            title: const Text(
+              'Allowed websites',
+              style: TextStyle(fontSize: 13, color: RelayTokens.muted),
+            ),
+            dense: true,
+            tilePadding: EdgeInsets.zero,
+            expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final origin in environment['allowedOrigins'] as List)
+                SelectableText('$origin', style: const TextStyle(fontSize: 13)),
+            ],
+          ),
+        if (widget.mobile) const Divider(height: 1, color: RelayTokens.border),
+      ],
     ],
   );
 
-  @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: 6,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Text(
-              _error!,
-              style: const TextStyle(color: RelayTokens.error),
+  static const _destinations = [
+    (label: 'General', icon: LucideIcons.settings),
+    (label: 'Members', icon: LucideIcons.users),
+    (label: 'Environments', icon: LucideIcons.globe),
+    (label: 'GitHub', icon: LucideIcons.gitFork),
+    (label: 'Knowledge', icon: LucideIcons.bookOpen),
+    (label: 'Testing', icon: LucideIcons.flaskConical),
+  ];
+
+  Future<void> _openSection(int index) async {
+    if (_mobileRouteOpen || _workspace == null) return;
+    _mobileRouteOpen = true;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => Theme(
+          data: mobileSettingsTheme(context),
+          child: MobileSettingsLayout(
+            title: _destinations[index].label,
+            child: ValueListenableBuilder<int>(
+              valueListenable: _revision,
+              builder: (context, _, _) {
+                final workspace = _workspace;
+                if (workspace == null) return const SizedBox.shrink();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_busy) const LinearProgressIndicator(),
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(color: RelayTokens.error),
+                        ),
+                      ),
+                    switch (index) {
+                      0 => _generalTab(),
+                      1 => _membersTab(),
+                      2 => _environmentsTab(),
+                      3 => WorkspaceGithubSettings(
+                        sessions: widget.sessions,
+                        workspaceId: workspace['id'] as String,
+                        admin: _admin,
+                        mobile: true,
+                      ),
+                      4 => EnvironmentKnowledge(
+                        sessions: widget.sessions,
+                        workspaceId: workspace['id'] as String,
+                        environments: _environments,
+                        admin: _admin,
+                        mobile: true,
+                      ),
+                      _ => GeneralTesting(
+                        sessions: widget.sessions,
+                        workspaceId: workspace['id'] as String,
+                        admin: _admin,
+                        mobile: true,
+                      ),
+                    },
+                  ],
+                );
+              },
             ),
           ),
-        TabBar(
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          labelColor: RelayTokens.text,
-          unselectedLabelColor: RelayTokens.muted,
-          indicatorColor: RelayTokens.primary,
-          indicatorSize: TabBarIndicatorSize.tab,
-          indicator: BoxDecoration(
-            color: RelayTokens.surface,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: RelayTokens.border),
-          ),
-          dividerColor: Colors.transparent,
-          onTap: (index) => setState(() => _tab = index),
-          tabs: const [
-            Tab(text: 'General'),
-            Tab(text: 'Members'),
-            Tab(text: 'Environments'),
-            Tab(text: 'GitHub'),
-            Tab(text: 'Knowledge'),
-            Tab(text: 'Testing'),
+        ),
+      ),
+    );
+    _mobileRouteOpen = false;
+  }
+
+  Widget _landing() {
+    final workspace = _workspace;
+    if (workspace == null) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            WorkspaceAvatar(
+              name: workspace['name'] as String,
+              url: workspace['avatarUrl'] as String?,
+              sessions: widget.sessions,
+              size: 44,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                workspace['name'] as String,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
           ],
         ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-          decoration: BoxDecoration(
-            color: RelayTokens.surface,
-            border: Border.all(color: RelayTokens.border),
-            borderRadius: BorderRadius.circular(12),
+        for (final (label, start) in [
+          ('Workspace', 0),
+          ('Configuration', 2),
+          ('Intelligence', 4),
+        ]) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 18, bottom: 4),
+            child: Semantics(
+              header: true,
+              child: Text(
+                label,
+                style: const TextStyle(
+                  color: RelayTokens.muted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
           ),
+          for (final index in [start, start + 1]) ...[
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                _destinations[index].icon,
+                size: 20,
+                color: RelayTokens.muted,
+              ),
+              title: Text(_destinations[index].label),
+              trailing: const Icon(
+                LucideIcons.chevronRight,
+                size: 18,
+                color: RelayTokens.muted,
+              ),
+              onTap: () => _openSection(index),
+            ),
+            const Divider(height: 1, color: RelayTokens.border),
+          ],
+        ],
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.mobile
+      ? _landing()
+      : DefaultTabController(
+          length: 6,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_busy) const LinearProgressIndicator(),
-              if (widget.workspace != null) ...[
-                Offstage(offstage: _tab != 0, child: _generalTab()),
-                Offstage(offstage: _tab != 1, child: _membersTab()),
-                Offstage(offstage: _tab != 2, child: _environmentsTab()),
-                if (_tab == 5)
-                  GeneralTesting(
-                    sessions: widget.sessions,
-                    workspaceId: widget.workspace!['id'] as String,
-                    admin: _admin,
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Text(
+                    _error!,
+                    style: const TextStyle(color: RelayTokens.error),
                   ),
-                if (_tab == 4)
-                  EnvironmentKnowledge(
-                    sessions: widget.sessions,
-                    workspaceId: widget.workspace!['id'] as String,
-                    environments: _environments,
-                    admin: _admin,
-                  ),
-                if (_tab == 3)
-                  WorkspaceGithubSettings(
-                    sessions: widget.sessions,
-                    workspaceId: widget.workspace!['id'] as String,
-                    admin: _admin,
-                  ),
-              ],
+                ),
+              TabBar(
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                labelColor: RelayTokens.text,
+                unselectedLabelColor: RelayTokens.muted,
+                indicatorColor: RelayTokens.primary,
+                indicatorSize: TabBarIndicatorSize.tab,
+                indicator: BoxDecoration(
+                  color: RelayTokens.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: RelayTokens.border),
+                ),
+                dividerColor: Colors.transparent,
+                onTap: (index) => _update(() => _tab = index),
+                tabs: const [
+                  Tab(text: 'General'),
+                  Tab(text: 'Members'),
+                  Tab(text: 'Environments'),
+                  Tab(text: 'GitHub'),
+                  Tab(text: 'Knowledge'),
+                  Tab(text: 'Testing'),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                decoration: BoxDecoration(
+                  color: RelayTokens.surface,
+                  border: Border.all(color: RelayTokens.border),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_busy) const LinearProgressIndicator(),
+                    if (_workspace != null) ...[
+                      Offstage(offstage: _tab != 0, child: _generalTab()),
+                      Offstage(offstage: _tab != 1, child: _membersTab()),
+                      Offstage(offstage: _tab != 2, child: _environmentsTab()),
+                      if (_tab == 5)
+                        GeneralTesting(
+                          sessions: widget.sessions,
+                          workspaceId: _workspace!['id'] as String,
+                          admin: _admin,
+                        ),
+                      if (_tab == 4)
+                        EnvironmentKnowledge(
+                          sessions: widget.sessions,
+                          workspaceId: _workspace!['id'] as String,
+                          environments: _environments,
+                          admin: _admin,
+                        ),
+                      if (_tab == 3)
+                        WorkspaceGithubSettings(
+                          sessions: widget.sessions,
+                          workspaceId: _workspace!['id'] as String,
+                          admin: _admin,
+                        ),
+                    ],
+                  ],
+                ),
+              ),
             ],
           ),
-        ),
-      ],
-    ),
-  );
+        );
 }

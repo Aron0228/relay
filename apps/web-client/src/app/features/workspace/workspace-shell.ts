@@ -11,15 +11,34 @@ import {
   LucideSearch,
   LucideMenu,
   LucideX,
+  LucideArrowLeft,
 } from '@lucide/angular';
-import { Component, ElementRef, viewChild, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  TemplateRef,
+  Injector,
+  afterNextRender,
+  viewChild,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 
+import { NgTemplateOutlet } from '@angular/common';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { filter, firstValueFrom } from 'rxjs';
 import { WorkspaceService } from './workspace.service';
 import { WorkspacePicker } from './components/workspace-picker';
 import { SessionService } from '../auth/session.service';
+
+interface WorkspacePage {
+  mobileHeaderTitle?: () => string | null;
+  mobileHeaderBackLabel?: string;
+  mobileHeaderBack?: () => void;
+  mobileHeaderActions?: () => TemplateRef<unknown> | undefined;
+}
 
 const NAVIGATION = [
   {
@@ -42,7 +61,7 @@ const NAVIGATION = [
 ] as const;
 
 @Component({
-  imports: [LucideDynamicIcon, RouterLink, RouterOutlet, WorkspacePicker],
+  imports: [LucideDynamicIcon, RouterLink, RouterOutlet, WorkspacePicker, NgTemplateOutlet],
   selector: 'app-workspace-shell',
   templateUrl: './workspace-shell.html',
   styleUrl: './workspace-shell.css',
@@ -53,6 +72,7 @@ export class WorkspaceShell {
     search: LucideSearch,
     panelLeft: LucidePanelLeft,
     close: LucideX,
+    back: LucideArrowLeft,
   };
 
   protected readonly workspaces = inject(WorkspaceService);
@@ -66,21 +86,31 @@ export class WorkspaceShell {
   private readonly navigationEnd = toSignal(
     this.router.events.pipe(filter((event) => event instanceof NavigationEnd)),
   );
+
   protected readonly profile = this.sessions.profile;
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly collapsed = signal(false);
+  protected readonly page = signal<WorkspacePage | null>(null);
+
+  private readonly injector = inject(Injector);
+
   protected readonly mobileOpen = signal(false);
   protected readonly searching = signal(false);
   protected readonly query = signal('');
-  protected readonly selected = computed(() => {
+
+  private readonly routeData = computed(() => {
     this.navigationEnd();
+
     let route = this.router.routerState.snapshot.root;
 
     while (route.firstChild) route = route.firstChild;
 
-    return String(route.data['pageTitle'] ?? 'Overview');
+    return route.data;
   });
+
+  protected readonly selected = computed(() => String(this.routeData()['pageTitle'] ?? 'Overview'));
+  protected readonly inspector = computed(() => this.routeData()['inspector'] === true);
   protected readonly accountOpen = signal(false);
   protected readonly name = computed(() => String(this.profile()?.['name'] || 'GitHub account'));
   protected readonly email = computed(() =>
@@ -96,18 +126,32 @@ export class WorkspaceShell {
   );
 
   private readonly sidebar = viewChild.required<ElementRef<HTMLElement>>('sidebar');
-  private readonly menuToggle = viewChild.required<ElementRef<HTMLButtonElement>>('menuToggle');
+  private readonly menuToggle = viewChild<ElementRef<HTMLButtonElement>>('menuToggle');
+
+  protected activatePage(page: unknown): void {
+    this.page.set(page as WorkspacePage);
+  }
 
   protected openMenu(): void {
     this.mobileOpen.set(true);
 
-    queueMicrotask(() => this.sidebar().nativeElement.focus());
+    afterNextRender(
+      () => {
+        if (this.mobileOpen()) this.sidebar().nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   protected closeMenu(): void {
     this.mobileOpen.set(false);
 
-    this.menuToggle().nativeElement.focus();
+    afterNextRender(
+      () => {
+        if (!this.mobileOpen()) this.menuToggle()?.nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   protected menuKey(event: KeyboardEvent): void {
@@ -115,12 +159,13 @@ export class WorkspaceShell {
 
     if (event.key === 'Escape') {
       event.preventDefault();
+
       this.closeMenu();
     }
 
     if (event.key === 'Tab') {
       const controls = this.sidebar().nativeElement.querySelectorAll<HTMLElement>(
-        'button:not(:disabled), input',
+        'button:not(:disabled), a[href], input',
       );
       const visible = [...controls].filter((control) => control.getClientRects().length > 0);
       const first = visible[0];
@@ -129,9 +174,11 @@ export class WorkspaceShell {
 
       if (event.shiftKey && (focused === first || focused === this.sidebar().nativeElement)) {
         event.preventDefault();
+
         last?.focus();
       } else if (!event.shiftKey && focused === last) {
         event.preventDefault();
+
         first?.focus();
       }
     }
@@ -155,6 +202,7 @@ export class WorkspaceShell {
 
     try {
       await firstValueFrom(this.sessions.logout());
+
       this.sessions.clear();
       this.workspaces.clear();
       this.sessions.error.set('');
@@ -170,6 +218,7 @@ export class WorkspaceShell {
   protected search(): void {
     this.collapsed.set(false);
     this.searching.update((value) => !value);
+
     this.query.set('');
   }
 }

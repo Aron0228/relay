@@ -6,6 +6,7 @@
   min-width: 0;
   color: var(--color-text);
 }
+
 .chat-shell {
   height: 100%;
   display: grid;
@@ -13,13 +14,18 @@
   position: relative;
   overflow: hidden;
 }
-.chat-shell.history-open {
-  grid-template-columns: 228px minmax(0, 1fr);
+.chat-shell[hidden] {
+  display: none;
 }
-aside {
-  min-width: 0;
-  min-height: 0;
-  border-right: 1px solid var(--color-border);
+.mobile-actions {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+.mobile-action[appIconButton] {
+  width: 44px;
+  height: 44px;
+  flex: none;
 }
 .chat-main {
   min-width: 0;
@@ -37,11 +43,11 @@ aside {
   flex-shrink: 0;
   padding: 0 22px;
 }
-.header-leading {
+.header-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-width: 0;
+  gap: 8px;
+  flex-shrink: 0;
 }
 .conversation-name {
   margin: 0;
@@ -188,10 +194,48 @@ aside {
   font-size: 13px;
   margin-top: 32px;
 }
-.history-scrim {
-  display: none;
+.history-panel {
+  position: fixed;
+  inset: 0 0 0 auto;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  width: min(380px, 100%);
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 0;
+  border-inline-start: 1px solid var(--color-border);
 }
-dialog {
+.history-panel[open] {
+  display: flex;
+  flex-direction: column;
+}
+.history-panel::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+.history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  min-height: 60px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+.history-header h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.history-panel app-assistant-sidebar {
+  flex: 1;
+  height: auto;
+}
+.management-dialog {
   color: var(--color-text);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -199,25 +243,25 @@ dialog {
   padding: 24px;
   width: min(420px, calc(100% - 32px));
 }
-dialog::backdrop {
+.management-dialog::backdrop {
   background: rgb(0 0 0 / 0.55);
 }
-dialog h2 {
+.management-dialog h2 {
   font-size: 18px;
   font-weight: 500;
   margin: 0 0 20px;
 }
-dialog p {
+.management-dialog p {
   font-size: 13px;
   line-height: 1.7;
   color: var(--color-muted);
 }
-dialog label {
+.management-dialog label {
   font-size: 12px;
   display: block;
   margin-bottom: 8px;
 }
-dialog input {
+.management-dialog input {
   width: 100%;
   padding: 11px;
   border: 1px solid var(--color-border);
@@ -226,13 +270,13 @@ dialog input {
   color: var(--color-text);
   font: inherit;
 }
-dialog footer {
+.management-dialog footer {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
   margin-top: 24px;
 }
-dialog .danger {
+.management-dialog .danger {
   color: var(--color-error);
 }
 .dialog-error {
@@ -244,25 +288,6 @@ input:focus-visible {
   outline-offset: 3px;
 }
 @media (max-width: 1000px) {
-  .chat-shell.history-open {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  aside {
-    position: absolute;
-    z-index: 12;
-    inset: 0 auto 0 0;
-    width: 260px;
-    max-width: 85%;
-    background: var(--color-background);
-  }
-  .history-scrim {
-    display: block;
-    position: absolute;
-    inset: 0;
-    z-index: 11;
-    background: rgb(0 0 0 / 0.4);
-    border: 0;
-  }
   .chat-header {
     height: 54px;
     padding: 0 14px;
@@ -311,7 +336,51 @@ input:focus-visible {
   .error-banner {
     padding: 8px 16px;
   }
-  .header-leading {
+  .header-actions {
     gap: 6px;
+  }
+}
+
+@media (max-width: 700px) {
+  .message-history {
+    padding: 10px 16px 16px;
+    scrollbar-gutter: auto;
+  }
+  .empty-chat {
+    padding: 16px 0;
+  }
+  .empty-chat h2 {
+    font-size: 1.375rem;
+  }
+  .empty-chat > p {
+    font-size: 0.875rem;
+  }
+  .empty-chat > svg {
+    margin-bottom: 10px;
+  }
+  .suggestions {
+    grid-template-columns: 1fr;
+    gap: 6px;
+    margin-top: 16px;
+  }
+  .suggestions button {
+    background: var(--color-surface);
+    min-height: 44px;
+    padding: 8px 10px;
+  }
+  .suggestions button:hover,
+  .suggestions button:active {
+    background: var(--color-selected);
+  }
+  .suggestions strong {
+    font-size: 0.8125rem;
+    margin-bottom: 2px;
+  }
+  .suggestions span {
+    font-size: 0.75rem;
+  }
+  .composer-dock {
+    padding: 6px 12px 10px;
+    background: var(--color-background);
   }
 }

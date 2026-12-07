@@ -70,7 +70,6 @@ describe('Scheduled general testing (acceptance)', () => {
   let dispatches: ReturnType<typeof vi.spyOn>;
 
   beforeAll(async () => {
-    vi.stubEnv('AI_ALLOWED_ORIGINS', 'https://example.com');
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -202,7 +201,6 @@ describe('Scheduled general testing (acceptance)', () => {
   afterAll(async () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
     try {
       if (workspaceId) {
         await candidates.deleteAll({workspaceId});

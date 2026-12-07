@@ -338,6 +338,7 @@ export class AssistantMessageCard {
   readonly message = input.required<AssistantMessage>();
   readonly canRetry = input(false);
   readonly retried = output<void>();
+
   protected readonly baseUrl = globalThis.location?.origin ?? 'https://example.invalid';
   protected readonly copied = signal(false);
   protected readonly copyError = signal('');
@@ -349,9 +350,11 @@ export class AssistantMessageCard {
     alert: LucideCircleAlert,
   };
   protected readonly toolLabel = assistantToolLabel;
+
   protected activityLabel() {
     return assistantToolLabel(this.message().toolCalls?.at(-1)?.name ?? '');
   }
+
   protected async copy() {
     try {
       await navigator.clipboard.writeText(this.message().content);

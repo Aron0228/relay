@@ -1,10 +1,23 @@
+<ng-template #refreshAction>
+  <button
+    class="refresh"
+    type="button"
+    aria-label="Refresh dashboard"
+    [disabled]="loading()"
+    (click)="load()"
+  >
+    <svg [lucideIcon]="refreshIcon" [class.spinning]="loading()" [size]="15"></svg>
+  </button>
+</ng-template>
 <div class="overview">
-  <div class="context-bar" aria-label="Dashboard filters">
+  <div class="context-bar" role="group" aria-label="Dashboard filters">
     <div class="filters">
       <app-select-field
         ><select
           id="dashboard-environment"
           aria-label="Environment"
+          #environmentSelect
+          [title]="environmentName()"
           [ngModel]="environmentId()"
           (ngModelChange)="selectEnvironment($event)"
         >
@@ -19,6 +32,7 @@
         ><select
           id="dashboard-period"
           aria-label="Period"
+          #periodSelect
           [ngModel]="days()"
           (ngModelChange)="selectDays($event)"
         >
@@ -28,21 +42,15 @@
           <option [ngValue]="90">Last 90 days</option>
         </select></app-select-field
       >
-      <button
-        class="refresh"
-        type="button"
-        aria-label="Refresh dashboard"
-        [disabled]="loading()"
-        (click)="load()"
-      >
-        <svg [lucideIcon]="refreshIcon" [class.spinning]="loading()" [size]="15"></svg>
-      </button>
+      <div class="desktop-refresh"><ng-container [ngTemplateOutlet]="refreshAction" /></div>
     </div>
     <div class="period-meta">
       @if (snapshot(); as data) {
-        <span
-          >{{ data.since + 'T00:00:00Z' | date: 'MMM d' : 'UTC' }} –
-          {{ data.days.at(-1)?.day + 'T00:00:00Z' | date: 'MMM d' : 'UTC' }}</span
+        <span>
+          {{ data.since + 'T00:00:00Z' | date: 'MMM d' : 'UTC' }}
+          @if (reportEnd() !== null && data.since !== (reportEnd() | date: 'yyyy-MM-dd' : 'UTC')) {
+            – {{ reportEnd() | date: 'MMM d' : 'UTC' }}
+          }</span
         ><span class="meta-dot">·</span><span>UTC · Today excluded</span>
       } @else {
         <span>Complete UTC days · Today excluded</span>
@@ -60,27 +68,107 @@
       <p>Loading testing activity…</p>
     </div>
   }
+  @if (snapshot(); as data) {
+    @if (!data.generatedAt) {
+      <p class="notice" role="status">Dashboard data is unavailable.</p>
+    } @else {
+      <section class="testing-metrics" aria-label="Testing metrics" [attr.aria-busy]="loading()">
+        <app-metric-card
+          label="Runs"
+          [value]="data.totals.runs"
+          [previous]="data.previous.runs"
+          description="Execution runs, grouped by creation day. One investigation may contain several runs. Previous-period comparisons use the preceding equal UTC period."
+        />
+        <app-metric-card
+          label="Technical failure rate"
+          [value]="rate(data.totals.failed, data.totals.runs)"
+          [previous]="rate(data.previous.failed, data.previous.runs)"
+          [percentagePoints]="true"
+          suffix="%"
+          description="Execution failures divided by all runs. These are not confirmed product defects. Comparison is in percentage points."
+        />
+        <app-metric-card
+          label="Conclusive results"
+          [value]="rate(data.totals.conclusive, data.totals.conclusive + data.totals.inconclusive)"
+          [previous]="
+            rate(data.previous.conclusive, data.previous.conclusive + data.previous.inconclusive)
+          "
+          [percentagePoints]="true"
+          suffix="%"
+          [description]="
+            'Conclusive verdicts among ' +
+            (data.totals.conclusive + data.totals.inconclusive) +
+            ' available results. This is not measured accuracy. Comparison is in percentage points; small samples may be unrepresentative.'
+          "
+        />
+        <ng-container [ngTemplateOutlet]="duration" />
+      </section>
+      <app-daily-chart [data]="data" (changePeriod)="openFilter(periodSelect)" />
+      <section class="operations" aria-label="Execution diagnostics">
+        <h2 class="mobile-diagnostics-title">Execution diagnostics</h2>
+        <ng-container [ngTemplateOutlet]="duration" [ngTemplateOutletContext]="{ compact: true }" />
+        <ng-template #duration let-compact="compact">
+          <app-metric-card
+            class="duration"
+            [class.compact]="compact"
+            label="Average duration"
+            [value]="average(data.totals)"
+            [previous]="average(data.previous)"
+            suffix=" s"
+            description="Mean duration of started, finished runs. Includes technical failures and cancellations with recorded start and end times."
+          />
+        </ng-template>
+        <app-metric-card
+          class="compact"
+          label="Reported tokens"
+          [value]="tokens(data.totals)"
+          [previous]="tokens(data.previous)"
+          description="Persisted provider-reported input and output usage. Missing usage makes this total incomplete; see measurement details below."
+        />
+        <app-metric-card
+          class="compact"
+          label="Failed tool calls"
+          [value]="toolFailures(data.totals)"
+          [previous]="toolFailures(data.previous)"
+          description="Recorded tool errors. A failed tool call does not establish an application bug. Runs without results may be absent from the total."
+        />
+      </section>
+    }
+  }
   <section class="insights-section" aria-labelledby="insights-title">
     <header class="insights-header">
       <div class="insights-heading">
         <svg [lucideIcon]="sparkleIcon" [size]="18"></svg>
-        <h2 id="insights-title">Insights</h2>
+        <h2 id="insights-title">AI insights</h2>
         <span class="context-label">{{ environmentName() }}</span>
       </div>
       <div class="insight-controls">
-        @if (!environmentId()) {
-          <span class="insight-hint">Select an environment</span>
-        } @else if (!loading() && !snapshot()?.totals?.runs) {
-          <span class="insight-hint">No runs in this period</span>
+        @if (!environmentId() && environments().length) {
+          <button type="button" class="insight-action" (click)="openFilter(environmentSelect)">
+            Select an environment
+          </button>
+        } @else if (!environmentId() && !loading()) {
+          <span class="insight-hint">Insights require a configured environment.</span>
+        } @else if (!loading() && !snapshot()?.generatedAt) {
+          <span class="insight-hint">Dashboard data is unavailable.</span>
+        } @else if (!loading() && !snapshot()?.totals?.runs && !insights().length) {
+          <span class="insight-hint">Insights need runs in the selected period.</span>
         }
-        <button
-          class="insight-action"
-          type="button"
-          [disabled]="generating() || !environmentId() || loading() || !snapshot()?.totals?.runs"
-          (click)="generate()"
-        >
-          {{ generating() ? 'Analyzing…' : 'Generate insight' }}
-        </button>
+        @if (
+          environmentId() &&
+          snapshot()?.generatedAt &&
+          snapshot()?.totals?.runs &&
+          !hasPendingInsight()
+        ) {
+          <button
+            class="insight-action"
+            type="button"
+            [disabled]="generating() || loading()"
+            (click)="generate()"
+          >
+            {{ generating() ? 'Analyzing…' : 'Generate insight' }}
+          </button>
+        }
       </div>
     </header>
     @if (generating() || hasPendingInsight()) {
@@ -91,6 +179,9 @@
           <p>Comparing results and checking the available evidence.</p>
         </div>
       </div>
+    }
+    @if (insightError()) {
+      <p class="error" role="alert">{{ insightError() }}</p>
     }
     @for (insight of insights(); track insight.id) {
       @if (insight.status !== 'pending') {
@@ -105,103 +196,70 @@
     }
   </section>
   @if (snapshot(); as data) {
-    <section class="testing-metrics" aria-label="Testing metrics" [attr.aria-busy]="loading()">
-      <app-metric-card
-        label="Runs"
-        [value]="data.totals.runs"
-        [previous]="data.previous.runs"
-        description="Execution runs, grouped by creation day. One investigation may contain several runs. Previous-period comparisons use the preceding equal UTC period."
-      />
-      <app-metric-card
-        label="Technical failure rate"
-        [value]="rate(data.totals.failed, data.totals.runs)"
-        [previous]="rate(data.previous.failed, data.previous.runs)"
-        [percentagePoints]="true"
-        suffix="%"
-        description="Execution failures divided by all runs. These are not confirmed product defects. Comparison is in percentage points."
-      />
-      <app-metric-card
-        label="Conclusive results"
-        [value]="rate(data.totals.conclusive, data.totals.conclusive + data.totals.inconclusive)"
-        [previous]="
-          rate(data.previous.conclusive, data.previous.conclusive + data.previous.inconclusive)
-        "
-        [percentagePoints]="true"
-        suffix="%"
-        [description]="
-          'Conclusive verdicts among ' +
-          (data.totals.conclusive + data.totals.inconclusive) +
-          ' available results. This is not measured accuracy. Comparison is in percentage points; small samples may be unrepresentative.'
-        "
-      />
-    </section>
-    <section class="operations" aria-label="Operational metrics">
-      <app-metric-card
-        class="compact"
-        label="Average duration"
-        [value]="average(data.totals)"
-        [previous]="average(data.previous)"
-        suffix=" s"
-        description="Mean duration of started, finished runs. Includes technical failures and cancellations with recorded start and end times."
-      />
-      <app-metric-card
-        class="compact"
-        label="Reported tokens"
-        [value]="data.totals.runs ? data.totals.inputTokens + data.totals.outputTokens : null"
-        [previous]="
-          data.previous.runs ? data.previous.inputTokens + data.previous.outputTokens : null
-        "
-        description="Persisted provider-reported input and output usage. Missing usage makes this total incomplete; see measurement details below."
-      />
-      <app-metric-card
-        class="compact"
-        label="Failed tool calls"
-        [value]="data.totals.runs ? data.totals.failedToolCalls : null"
-        [previous]="data.previous.runs ? data.previous.failedToolCalls : null"
-        description="Recorded tool errors. A failed tool call does not establish an application bug. Runs without results may be absent from the total."
-      />
-    </section>
-    <app-daily-chart [data]="data" />
-    <div class="measurement-footer">
-      <details class="method">
-        <summary>Measurement details</summary>
-        <div class="method-body">
-          <p>{{ data.note }}</p>
-          <dl>
-            <div>
-              <dt>Product findings</dt>
-              <dd>{{ data.totals.findings }}</dd>
-            </div>
-            <div>
-              <dt>Inconclusive</dt>
-              <dd>{{ data.totals.inconclusive }}</dd>
-            </div>
-            <div>
-              <dt>Without result</dt>
-              <dd>{{ data.totals.withoutResult }}</dd>
-            </div>
-            <div>
-              <dt>Requests without usage</dt>
-              <dd>{{ data.totals.unreportedRequests }}</dd>
-            </div>
-            <div>
-              <dt>Runs without usage</dt>
-              <dd>{{ data.totals.runsWithoutUsage }}</dd>
-            </div>
-          </dl>
-        </div>
-      </details>
-      <span class="updated">
-        @if (data.generatedAt) {
+    @if (data.generatedAt) {
+      <div class="measurement-footer">
+        <details class="method">
+          <summary>Measurement details</summary>
+          <div class="method-body">
+            <p>{{ data.note }}</p>
+            <ul class="mobile-definitions">
+              <li>
+                One investigation may include multiple runs. Comparisons use the preceding equal UTC
+                period.
+              </li>
+              <li>
+                The technical failure rate divides execution failures by all runs. Confirmed product
+                defects are tracked separately.
+              </li>
+              <li>
+                Conclusive results are verdicts among recorded results. The accuracy of those
+                verdicts is unmeasured.
+              </li>
+              <li>
+                Average duration includes started, finished runs with recorded timestamps, including
+                technical failures and cancellations.
+              </li>
+              <li>
+                Reported tokens total the input and output usage reported by providers. A zero total
+                is unavailable when some usage is missing.
+              </li>
+              <li>
+                Failed tool calls count recorded tool errors. Runs without results may be absent
+                from the count. Product bugs require separate evidence.
+              </li>
+            </ul>
+            <dl>
+              <div>
+                <dt>Product findings</dt>
+                <dd>{{ data.totals.findings }}</dd>
+              </div>
+              <div>
+                <dt>Inconclusive</dt>
+                <dd>{{ data.totals.inconclusive }}</dd>
+              </div>
+              <div>
+                <dt>Without result</dt>
+                <dd>{{ data.totals.withoutResult }}</dd>
+              </div>
+              <div>
+                <dt>Requests without usage</dt>
+                <dd>{{ data.totals.unreportedRequests }}</dd>
+              </div>
+              <div>
+                <dt>Runs without usage</dt>
+                <dd>{{ data.totals.runsWithoutUsage }}</dd>
+              </div>
+            </dl>
+          </div>
+        </details>
+        <span class="updated">
           Updated {{ data.generatedAt | date: 'MMM d, HH:mm' : 'UTC' }} UTC
-        } @else {
-          Update time unavailable
-        }
-        @if (data.stale) {
-          <span class="error"> · Update delayed</span>
-        }
-      </span>
-    </div>
+          @if (data.stale) {
+            <span class="error"> · Update delayed</span>
+          }
+        </span>
+      </div>
+    }
   }
 </div>
 <dialog

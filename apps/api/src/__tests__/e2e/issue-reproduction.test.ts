@@ -108,7 +108,6 @@ describe('GitHub comment issue reproduction (e2e)', () => {
     vi.stubEnv('REDIS_PORT', process.env.REDIS_TEST_PORT ?? '6379');
     vi.stubEnv('GITHUB_WEBHOOK_SECRET', secret);
     vi.stubEnv('WORKER_QUEUE_NAME', queueName);
-    vi.stubEnv('AI_ALLOWED_ORIGINS', 'https://academybugs.com');
     ({app, client} = await setupApplication());
     users = await app.get('repositories.UserRepository');
     workspaces = await app.get('repositories.WorkspaceRepository');

@@ -131,8 +131,10 @@ import { AssistantSource, MetricGroup } from './assistant.models';
 })
 export class AssistantSourceCard {
   readonly source = input.required<AssistantSource>();
+
   protected guideItems() {
     const data = this.source().data;
+
     return [
       ...((data['workflows'] as string[]) ?? []),
       ...((data['limitations'] as string[]) ?? []),
@@ -146,6 +148,7 @@ export class AssistantSourceCard {
   }
   protected text() {
     const data = this.source().data;
+
     return String(
       data['summary'] ??
         data['text'] ??

@@ -1,4 +1,4 @@
-import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, effect, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
@@ -29,31 +29,67 @@ import { IssueCandidateCard } from './issue-candidate-card';
     IssueCandidateCard,
   ],
   template: `
-    <app-content-stack [gap]="32">
+    <app-content-stack [gap]="mobile() ? 22 : 32" [class.mobile-testing]="mobile()">
       @if (error()) {
         <p class="error" role="alert">{{ error() }}</p>
       }
-      <app-content-stack>
+      @if (mobile() && busy()) {
+        <p role="status">Loading testing settings…</p>
+      }
+      <app-content-stack [gap]="mobile() ? 8 : 24">
         <app-section-heading
           title="Test schedules"
-          description="Run general browser checks on an environment at a recurring time."
+          [description]="
+            mobile() ? '' : 'Run general browser checks on an environment at a recurring time.'
+          "
         >
           @if (workspaces.admin()) {
-            <button appButton (click)="edit(null)">New schedule</button>
+            <button appButton [class.mobile-primary]="mobile()" (click)="edit(null)">
+              New schedule
+            </button>
           }
         </app-section-heading>
         @for (schedule of schedules(); track schedule.id) {
           <div class="row">
             <div>
               <strong>{{ schedule.name }}</strong>
-              <p>
-                {{ environmentName(schedule.environmentId) }} ·
-                {{ schedule.enabled ? 'Enabled' : 'Paused' }}
-              </p>
-              <p>
-                {{ schedule.cron }} · {{ schedule.timezone }} · Next:
-                {{ schedule.nextRunAt | date: 'medium' }}
-              </p>
+              @if (mobile()) {
+                <p class="schedule-status">
+                  <span class="test-badge" [class.enabled]="schedule.enabled">
+                    {{ schedule.enabled ? 'Enabled' : 'Paused' }}
+                  </span>
+                  <span>{{ environmentName(schedule.environmentId) }}</span>
+                </p>
+                @if (schedule.nextRunAt) {
+                  <dl class="schedule-next-run">
+                    <dt>Next run (local time)</dt>
+                    <dd>{{ schedule.nextRunAt | date: 'medium' }}</dd>
+                  </dl>
+                }
+                <dl class="schedule-config">
+                  <div>
+                    <dt>Timezone</dt>
+                    <dd>{{ schedule.timezone }}</dd>
+                  </div>
+                  <div>
+                    <dt>Cron</dt>
+                    <dd>
+                      <code>{{ schedule.cron }}</code>
+                    </dd>
+                  </div>
+                </dl>
+              } @else {
+                <p>
+                  {{ environmentName(schedule.environmentId) }} ·
+                  {{ schedule.enabled ? 'Enabled' : 'Paused' }}
+                </p>
+                <p>
+                  {{ schedule.cron }} · {{ schedule.timezone }}
+                  @if (schedule.nextRunAt) {
+                    · Next: {{ schedule.nextRunAt | date: 'medium' }}
+                  }
+                </p>
+              }
               @if (schedule.lastError) {
                 <p class="error">{{ schedule.lastError }}</p>
               }
@@ -71,10 +107,12 @@ import { IssueCandidateCard } from './issue-candidate-card';
           <p class="muted">No test schedules configured.</p>
         }
       </app-content-stack>
-      <app-content-stack>
+      <app-content-stack [gap]="mobile() ? 8 : 24">
         <app-section-heading
           title="General tests"
-          description="Review the exercised areas, independent checks and discovered issues."
+          [description]="
+            mobile() ? '' : 'Review the exercised areas, independent checks and discovered issues.'
+          "
           ><button appButton [disabled]="busy()" (click)="load()">
             Refresh
           </button></app-section-heading
@@ -84,9 +122,26 @@ import { IssueCandidateCard } from './issue-candidate-card';
             <span
               ><strong>{{ task.issueTitle }}</strong
               ><span
-                >{{ task.createdAt | date: 'medium' }} · {{ task.generalState?.phase }}</span
-              ></span
-            ><span>{{ task.outcome || task.status }}</span>
+                >{{ task.createdAt | date: 'medium' }}
+                @if (task.generalState?.phase) {
+                  · {{ task.generalState?.phase }}
+                }
+              </span></span
+            >
+            @if (mobile()) {
+              <span class="test-meta">
+                <span class="test-badge" [class.failed]="task.status === 'failed'"
+                  >Execution: {{ task.status }}</span
+                >
+                @if (task.outcome) {
+                  <span class="test-badge" [class.failed]="task.outcome === 'failed'"
+                    >Outcome: {{ task.outcome }}</span
+                  >
+                }
+              </span>
+            } @else {
+              <span>{{ task.outcome || task.status }}</span>
+            }
           </button>
         } @empty {
           <p class="muted">
@@ -211,6 +266,72 @@ import { IssueCandidateCard } from './issue-candidate-card';
     .error {
       color: var(--color-error);
     }
+    .mobile-testing .row {
+      border-width: 0 0 1px;
+      border-radius: 0;
+      background: transparent;
+      padding: 9px 0 12px;
+      gap: 8px;
+      overflow-wrap: anywhere;
+    }
+    .mobile-testing .row p {
+      font-size: 0.8125rem;
+      margin-top: 5px;
+    }
+    .mobile-testing .mobile-primary {
+      background: var(--color-primary);
+      color: var(--color-on-primary);
+    }
+    .mobile-testing button {
+      min-height: 44px;
+    }
+    .schedule-status,
+    .schedule-config {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+    }
+    .schedule-status {
+      gap: 4px 8px;
+    }
+    .schedule-next-run,
+    .schedule-config {
+      margin: 12px 0 0;
+      font-size: 0.875rem;
+    }
+    .schedule-config {
+      gap: 10px 24px;
+      padding-top: 10px;
+      border-top: 1px solid var(--color-border);
+    }
+    .schedule-next-run dt,
+    .schedule-config dt {
+      color: var(--color-muted);
+      font-size: 0.75rem;
+    }
+    .schedule-next-run dd,
+    .schedule-config dd {
+      margin: 3px 0 0;
+    }
+    .test-meta {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .test-badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border: 1px solid var(--color-border);
+      border-radius: 5px;
+      color: var(--color-muted);
+      font-size: 0.75rem;
+    }
+    .test-badge.enabled {
+      color: var(--color-success);
+    }
+    .test-badge.failed {
+      color: var(--color-error);
+    }
     @media (max-width: 600px) {
       .row {
         align-items: start;
@@ -220,9 +341,13 @@ import { IssueCandidateCard } from './issue-candidate-card';
   `,
 })
 export class GeneralTestingPage {
+  readonly mobile = input(false);
+
   protected readonly workspaces = inject(WorkspaceService);
+
   private readonly api = inject(GeneralTestingApi);
   private readonly destroy = inject(DestroyRef);
+
   protected readonly schedules = signal<TestSchedule[]>([]);
   protected readonly tasks = signal<GeneralTask[]>([]);
   protected readonly environments = signal<Environment[]>([]);
@@ -231,23 +356,29 @@ export class GeneralTestingPage {
   protected readonly busy = signal(false);
   protected readonly panel = signal(false);
   protected readonly editing = signal<TestSchedule | null>(null);
+
   private timer?: ReturnType<typeof setTimeout>;
   private stopped = false;
   private workspaceId?: string;
+
   constructor() {
     effect(() => {
       const id = this.workspaces.active()?.id;
+
       if (id !== this.workspaceId) {
         this.workspaceId = id;
+
         this.detail.set(null);
         this.tasks.set([]);
         this.schedules.set([]);
         this.panel.set(false);
+
         void this.load();
       }
     });
     this.destroy.onDestroy(() => {
       this.stopped = true;
+
       clearTimeout(this.timer);
     });
   }
@@ -261,24 +392,34 @@ export class GeneralTestingPage {
   }
   protected async load() {
     clearTimeout(this.timer);
+
     const id = this.workspaces.active()?.id;
+
     if (!id) return;
+
     try {
       const [schedules, tasks, environments] = await Promise.all([
         this.api.schedules(id),
         this.api.list(id),
         this.workspaces.environments(),
       ]);
+
       if (this.stopped || this.workspaces.active()?.id !== id) return;
+
       this.schedules.set(schedules);
       this.tasks.set(tasks);
       this.environments.set(environments);
+
       const selected = this.detail();
+
       if (selected) {
         const detail = await this.api.detail(id, selected.task.id);
+
         if (this.stopped || this.workspaces.active()?.id !== id) return;
+
         if (this.detail()?.task.id === selected.task.id) this.detail.set(detail);
       }
+
       this.error.set('');
     } catch (error) {
       this.fail(error);
@@ -290,6 +431,7 @@ export class GeneralTestingPage {
     try {
       const workspaceId = this.workspaces.active()!.id;
       const detail = await this.api.detail(workspaceId, id);
+
       if (!this.stopped && this.workspaces.active()?.id === workspaceId) this.detail.set(detail);
     } catch (error) {
       this.fail(error);
@@ -298,6 +440,7 @@ export class GeneralTestingPage {
   protected async save(body: Omit<TestSchedule, 'id' | 'nextRunAt' | 'lastError'>) {
     await this.mutate(async () => {
       await this.api.save(this.workspaces.active()!.id, body, this.editing()?.id);
+
       this.panel.set(false);
     });
   }
@@ -317,8 +460,10 @@ export class GeneralTestingPage {
   }
   private async mutate(action: () => Promise<unknown>) {
     this.busy.set(true);
+
     try {
       await action();
+
       await this.load();
     } catch (error) {
       this.fail(error);

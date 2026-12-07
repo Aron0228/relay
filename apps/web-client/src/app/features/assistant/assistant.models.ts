@@ -5,11 +5,13 @@ export interface AssistantSource {
   href?: string;
   data: Record<string, unknown>;
 }
+
 export interface Conversation {
   id: string;
   title: string;
   updatedAt?: string;
 }
+
 export interface AssistantMessage {
   id: string;
   requestId?: string;
@@ -24,11 +26,13 @@ export interface AssistantMessage {
     tokenUsage?: { totalTokens: number; reportedRequests: number; unreportedRequests: number };
   };
 }
+
 export interface ConversationDetail {
   conversation: Conversation;
   messages: AssistantMessage[];
   historyLimit: number;
 }
+
 export interface MetricGroup {
   stage?: string;
   status: string;

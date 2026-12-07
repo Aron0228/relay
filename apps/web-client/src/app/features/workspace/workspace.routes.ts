@@ -9,6 +9,7 @@ const workspaceGuard: CanActivateFn = async (route) => {
   const router = inject(Router);
 
   await workspaces.ensureLoaded();
+
   const requestedWorkspace = route.queryParamMap.get('workspaceId');
 
   if (requestedWorkspace && workspaces.items().some((item) => item.id === requestedWorkspace)) {

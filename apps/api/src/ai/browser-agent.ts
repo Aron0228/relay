@@ -25,7 +25,7 @@ import {
   BrowserToolOutput,
   parseTextVerdict,
 } from './browser-tools';
-import {approvedUrl, allowedOrigins, positiveInteger} from './config';
+import {normalizeTargetUrl, positiveInteger} from './config';
 import {
   ReproductionSession,
   REPRODUCTION_TOOLS,
@@ -76,18 +76,20 @@ export class BrowserAgent {
     ].join(' ');
     const deadline = AbortSignal.timeout(timeoutMs);
     const signal = AbortSignal.any([cancellation, deadline]);
+    const targetOrigin = new URL(input.targetUrl).origin;
     const reproduction =
       input.reproduction || input.fixVerification
         ? new ReproductionSession(
             input.reproduction,
             this.browser,
             this.emit,
+            targetOrigin,
             input.verification,
             input.fixVerification,
           )
         : undefined;
     const tools =
-      reproduction ?? new BrowserTools(this.browser, allowedOrigins());
+      reproduction ?? new BrowserTools(this.browser, [targetOrigin]);
     const {promptVersion, systemPrompt} = agentPrompt(input);
     const messages: ChatMessage[] = [
       {
@@ -676,7 +678,7 @@ export class BrowserAgent {
     input: AgentInput,
     signal: AbortSignal,
   ): Promise<void> {
-    const target = approvedUrl(input.targetUrl, allowedOrigins());
+    const target = normalizeTargetUrl(input.targetUrl);
 
     if (!input.fixVerification) {
       await this.browser.navigate(target);

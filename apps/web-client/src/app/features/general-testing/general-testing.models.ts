@@ -1,4 +1,5 @@
 import { Run } from '../execution/execution.models';
+
 export interface TestSchedule {
   id: string;
   environmentId: string;
@@ -10,6 +11,7 @@ export interface TestSchedule {
   nextRunAt: string;
   lastError?: string;
 }
+
 export interface GeneralTask {
   id: string;
   issueTitle: string;
@@ -20,6 +22,7 @@ export interface GeneralTask {
   generalState?: { phase: string; summary?: string };
   result?: { summary: string };
 }
+
 export interface IssueCandidate {
   id: string;
   title: string;
@@ -38,6 +41,7 @@ export interface IssueCandidate {
     actualBehavior: string;
   };
 }
+
 export interface GeneralTestDetail {
   task: GeneralTask;
   runs: Run[];

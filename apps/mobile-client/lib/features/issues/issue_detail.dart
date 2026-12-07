@@ -7,7 +7,7 @@ import '../../theme.dart';
 import '../../widgets/markdown_content.dart';
 import '../workspace/workspace_api.dart';
 import '../execution/run_detail.dart';
-import '../execution/run_status.dart';
+import 'execution_history.dart';
 import 'issue_status.dart';
 
 class IssueDetailPage extends StatefulWidget {
@@ -31,8 +31,11 @@ class _IssueDetailPageState extends State<IssueDetailPage> {
   String? _taskId;
   String? _error;
   String _tab = 'Overview';
+
+  String get _resource => widget.pullRequests ? 'Pull Requests' : 'Issues';
   bool _stopping = false;
   Timer? _timer;
+  final _scroll = ScrollController();
   int _revision = 0;
 
   @override
@@ -46,6 +49,7 @@ class _IssueDetailPageState extends State<IssueDetailPage> {
     _revision++;
     _timer?.cancel();
     _api.close();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -111,93 +115,35 @@ class _IssueDetailPageState extends State<IssueDetailPage> {
     return '${localization.formatMediumDate(date)} · ${localization.formatTimeOfDay(TimeOfDay.fromDateTime(date))}';
   }
 
-  Widget _runGroup(Map<String, dynamic> group) {
-    final investigation = group['investigation'] as Map<String, dynamic>;
-    final runs = group['runs'] as List;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  _dateLabel(investigation['createdAt'] as String),
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: RelayTokens.muted,
-                  ),
-                ),
-              ),
-              TextButton(
-                onPressed: () {
-                  setState(() {
-                    _taskId = investigation['id'] as String;
-                    _tab = 'Overview';
-                  });
-                  _load();
-                },
-                child: const Text('View result'),
-              ),
-            ],
-          ),
-          for (final run in runs)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Material(
-                color: Colors.transparent,
-                borderRadius: BorderRadius.circular(9),
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  hoverColor: RelayTokens.background,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 5,
-                  ),
-                  title: Text(
-                    run['title'] as String,
-                    style: const TextStyle(fontSize: 14),
-                  ),
-                  subtitle: Text(
-                    issueOutcomeLabel(run['result']?['verdict'] as String?),
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      RunStatusBadge(status: run['status'] as String),
-                      const Icon(LucideIcons.chevronRight, size: 16),
-                    ],
-                  ),
-                  onTap: () async {
-                    await Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => RunDetailPage(
-                          sessions: widget.sessions,
-                          id: run['id'] as String,
-                          liveView: false,
-                        ),
-                      ),
-                    );
-                    if (mounted) _load();
-                  },
-                ),
-              ),
-            ),
-          if (runs.isEmpty) const Text('No stage runs yet.'),
-        ],
-      ),
-    );
+  void _viewResult(String id) {
+    setState(() {
+      _taskId = id;
+      _tab = 'Overview';
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _load();
   }
 
-  Widget _contextContent(Map<String, dynamic>? contextData) {
+  Future<void> _openRun(String id) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            RunDetailPage(sessions: widget.sessions, id: id, liveView: false),
+      ),
+    );
+    if (mounted) _load();
+  }
+
+  Widget _contextContent(
+    Map<String, dynamic>? contextData, {
+    required bool finished,
+  }) {
     if (contextData == null) {
-      return const Text('Waiting for context collection.');
+      return Text(
+        finished
+            ? 'No context was recorded for this investigation.'
+            : 'Waiting for context collection.',
+      );
     }
 
     final data = contextData['data'] as Map<String, dynamic>?;
@@ -206,9 +152,15 @@ class _IssueDetailPageState extends State<IssueDetailPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('Context: ${contextData['status']}'),
-        SelectableText('Captured head: ${contextData['headSha']}'),
+        if (contextData['headSha'] case final String head when head.isNotEmpty)
+          SelectableText('Captured head · $head'),
         if (contextData['model'] != null)
-          Text('${contextData['model']} · ${contextData['promptVersion']}'),
+          Text(
+            [
+              contextData['model'],
+              contextData['promptVersion'],
+            ].whereType<String>().join(' · '),
+          ),
         if (contextData['error'] != null)
           Text(
             contextData['error'] as String,
@@ -248,6 +200,14 @@ class _IssueDetailPageState extends State<IssueDetailPage> {
             children: [
               for (final source in contextData['sources'] as List)
                 ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                  shape: const Border(
+                    bottom: BorderSide(color: RelayTokens.border),
+                  ),
+                  collapsedShape: const Border(
+                    bottom: BorderSide(color: RelayTokens.border),
+                  ),
                   title: Text(
                     '${source['kind']} · ${source['id']}${source['truncated'] == true ? ' · Truncated' : ''}',
                   ),
@@ -267,10 +227,16 @@ class _IssueDetailPageState extends State<IssueDetailPage> {
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxHeight: 320),
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(12),
-                        child: SelectableText(
-                          source['content'] as String,
-                          style: const TextStyle(fontSize: 12),
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          color: RelayTokens.surface,
+                          child: SelectableText(
+                            source['content'] as String,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontFamily: 'monospace',
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -283,230 +249,345 @@ class _IssueDetailPageState extends State<IssueDetailPage> {
     );
   }
 
+  String _outcome(Map<String, dynamic> task) {
+    final outcome = task['outcome'] as String?;
+    if (outcome == 'passed') return 'Passed';
+    if (outcome == 'failed') return 'Failed';
+    if (outcome != null) return issueOutcomeLabel(outcome);
+    return switch (task['status']) {
+      'cancelled' => 'Investigation cancelled',
+      'failed' => 'Investigation failed',
+      'queued' => 'Investigation queued',
+      'completed' => 'No outcome reported',
+      _ =>
+        task['endedAt'] == null
+            ? 'Investigation in progress'
+            : 'No outcome reported',
+    };
+  }
+
+  Widget _prose(String text) => Align(
+    alignment: Alignment.centerLeft,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 720),
+      child: SelectableText(
+        text,
+        style: const TextStyle(fontSize: 14, height: 1.55),
+      ),
+    ),
+  );
+
+  Widget _disclosure(String title, List<Widget> children) => ExpansionTile(
+    tilePadding: EdgeInsets.zero,
+    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+    shape: const Border(),
+    collapsedShape: const Border(),
+    title: Text(title, style: const TextStyle(fontSize: 14)),
+    children: [
+      for (final child in children)
+        Padding(padding: const EdgeInsets.only(bottom: 8), child: child),
+    ],
+  );
+
+  String _reported(Object? value, String fallback) =>
+      value is String && value.trim().isNotEmpty ? value : fallback;
+
+  Widget _behavior(Map<String, dynamic> result) {
+    final fields = [
+      (
+        'Expected behavior',
+        _reported(
+          result['expectedBehavior'],
+          'No expected behavior was reported.',
+        ),
+      ),
+      (
+        'Observed behavior',
+        _reported(
+          result['actualBehavior'],
+          'No observed behavior was reported.',
+        ),
+      ),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final panels = [
+          for (final (label, text) in fields)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  _prose(text),
+                ],
+              ),
+            ),
+        ];
+        return Container(
+          decoration: BoxDecoration(
+            border: Border.all(color: RelayTokens.border),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: constraints.maxWidth >= 640
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final panel in panels) Expanded(child: panel),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    panels.first,
+                    const Divider(height: 1, color: RelayTokens.border),
+                    panels.last,
+                  ],
+                ),
+        );
+      },
+    );
+  }
+
+  Widget _overview(Map<String, dynamic> item, Map<String, dynamic> task) {
+    final result = task['result'] as Map<String, dynamic>?;
+    final preconditions = result?['preconditions'] as List? ?? [];
+    final steps = result?['steps'] as List? ?? [];
+    final description = item['description'] as String? ?? '';
+    final tone = switch (task['outcome']) {
+      'reproduced' || 'fixed' => RelayTokens.success,
+      'inconclusive' => RelayTokens.primaryHover,
+      _ => RelayTokens.text,
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: RelayTokens.surface,
+            border: Border.all(color: RelayTokens.border),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Investigation outcome',
+                style: TextStyle(color: RelayTokens.muted, fontSize: 12),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _outcome(task),
+                style: TextStyle(
+                  color: tone,
+                  fontSize: 19,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (result?['summary'] case final String summary
+                  when summary.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                _prose(summary),
+              ] else if (task['endedAt'] == null) ...[
+                const SizedBox(height: 8),
+                _prose('Waiting for the next stage.'),
+              ],
+            ],
+          ),
+        ),
+        if (result != null &&
+            (result['expectedBehavior'] != null ||
+                result['actualBehavior'] != null)) ...[
+          const SizedBox(height: 16),
+          _behavior(result),
+        ],
+        if (preconditions.isNotEmpty || steps.isNotEmpty)
+          _disclosure('Preconditions and checked steps', [
+            if (preconditions.isNotEmpty)
+              const Text(
+                'Preconditions',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+            for (final condition in preconditions) _prose(condition.toString()),
+            if (steps.isNotEmpty)
+              const Text(
+                'Checked steps',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+            for (final (index, step) in steps.indexed)
+              _prose('${index + 1}. ${step['action']}'),
+          ]),
+        _section(
+          widget.pullRequests ? 'Pull request description' : 'Reported issue',
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: MarkdownContent(
+              content: description.isEmpty
+                  ? 'No description provided.'
+                  : description,
+              baseUrl: item['url'] as String,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Divider(color: RelayTokens.border),
+        _disclosure('Investigation details', [
+          if (item['targetUrl'] case final String url when url.isNotEmpty)
+            _prose('Environment · $url'),
+          if (item['headSha'] case final String head when head.isNotEmpty)
+            _prose('Captured head · $head'),
+          if (task['createdAt'] case final String created)
+            _prose('Created · ${_dateLabel(created)}'),
+          if (task['endedAt'] case final String ended)
+            _prose('Ended · ${_dateLabel(ended)}'),
+        ]),
+      ],
+    );
+  }
+
+  Future<void> _openGithub(String url) async {
+    if (!await launchUrl(
+          Uri.parse(url),
+          mode: LaunchMode.externalApplication,
+        ) &&
+        mounted) {
+      setState(() => _error = 'Could not open GitHub.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final issue = _issue;
-    final task = issue?['task'] as Map<String, dynamic>?;
-    final result = task?['result'] as Map<String, dynamic>?;
-    final steps = result?['steps'] as List? ?? [];
-    final preconditions = result?['preconditions'] as List? ?? [];
-
+    final item = _issue;
+    final task = item?['task'] as Map<String, dynamic>?;
     return Scaffold(
       backgroundColor: RelayTokens.content,
       appBar: AppBar(
+        toolbarHeight: 48,
         title: Text(
-          issue == null
-              ? 'Issue'
-              : '${widget.pullRequests ? 'Pull request' : 'Issue'} #${issue['number']}',
+          item == null ? _resource : '$_resource / #${item['number']}',
+          style: const TextStyle(fontSize: 13, color: RelayTokens.muted),
         ),
         backgroundColor: RelayTokens.content,
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_error != null)
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _error!,
-                        style: const TextStyle(color: RelayTokens.error),
-                      ),
-                    ),
-                    TextButton(onPressed: _load, child: const Text('Retry')),
-                  ],
-                ),
-              if (issue == null && _error == null)
-                const Center(child: CircularProgressIndicator()),
-              if (issue != null && task != null) ...[
-                Text(
-                  issue['repository'] as String,
-                  style: const TextStyle(color: RelayTokens.muted),
-                ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 10,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    IssueStatusBadge(
-                      status: task['status'] as String,
-                      outcome: task['outcome'] as String?,
-                    ),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 40),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      onPressed: () async {
-                        if (!await launchUrl(
-                              Uri.parse(issue['url'] as String),
-                              mode: LaunchMode.externalApplication,
-                            ) &&
-                            mounted) {
-                          setState(() => _error = 'Could not open GitHub.');
-                        }
-                      },
-                      icon: const Icon(LucideIcons.externalLink, size: 16),
-                      label: const Text('View on GitHub'),
-                    ),
-                    if (task['endedAt'] == null)
-                      OutlinedButton(
-                        onPressed: _stopping ? null : _cancel,
-                        child: Text(
-                          _stopping ? 'Stopping…' : 'Stop investigation',
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    for (final tab in [
-                      'Overview',
-                      if (widget.pullRequests) 'Context',
-                      'Runs',
-                    ])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: _tab == tab
-                                ? RelayTokens.selected
-                                : RelayTokens.surface,
-                            foregroundColor: _tab == tab
-                                ? RelayTokens.text
-                                : RelayTokens.muted,
-                          ),
-                          onPressed: () => setState(() => _tab = tab),
-                          child: Text(tab),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: RelayTokens.surface,
-                    border: Border.all(color: RelayTokens.border),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_tab == 'Overview') ...[
-                        if (widget.pullRequests) ...[
-                          SelectableText('Environment: ${issue['targetUrl']}'),
-                          const SizedBox(height: 8),
-                          SelectableText('Captured head: ${issue['headSha']}'),
-                          const SizedBox(height: 20),
-                        ],
-                        Text(
-                          issue['title'] as String,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w600,
-                            height: 1.4,
+        top: false,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 700;
+            return SingleChildScrollView(
+              controller: _scroll,
+              padding: EdgeInsets.fromLTRB(wide ? 16 : 8, 4, wide ? 16 : 8, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_error != null)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _error!,
+                            style: const TextStyle(color: RelayTokens.error),
                           ),
                         ),
-                        const SizedBox(height: 20),
-                        MarkdownContent(
-                          content: (issue['description'] as String).isEmpty
-                              ? 'No description provided.'
-                              : issue['description'] as String,
-                          baseUrl: issue['url'] as String,
+                        TextButton(
+                          onPressed: _load,
+                          child: const Text('Retry'),
                         ),
-                        _section(
-                          'Verdict',
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                task['outcome'] == null
-                                    ? 'Investigation in progress'
-                                    : issueOutcomeLabel(
-                                        task['outcome'] as String,
-                                      ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                (result?['summary'] ??
-                                        'Waiting for the next stage.')
-                                    .toString(),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (preconditions.isNotEmpty)
-                          _section(
-                            'Preconditions',
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                for (final condition in preconditions)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 8),
-                                    child: Text(condition.toString()),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        if (steps.isNotEmpty)
-                          _section(
-                            'Checked steps',
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                for (
-                                  var index = 0;
-                                  index < steps.length;
-                                  index++
-                                )
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 8),
-                                    child: Text(
-                                      '${index + 1}. ${steps[index]['action']}',
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        if (result?['expectedBehavior'] != null)
-                          _section(
-                            'Expected behavior',
-                            Text(result!['expectedBehavior'].toString()),
-                          ),
-                        if (result?['actualBehavior'] != null)
-                          _section(
-                            'Actual behavior',
-                            Text(result!['actualBehavior'].toString()),
-                          ),
-                      ] else if (_tab == 'Context') ...[
-                        _contextContent(
-                          issue['context'] as Map<String, dynamic>?,
-                        ),
-                      ] else ...[
-                        for (final group in issue['runGroups'] as List)
-                          _runGroup(group as Map<String, dynamic>),
-                        if ((issue['runGroups'] as List).isEmpty)
-                          const Text('No runs yet.'),
                       ],
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
+                    ),
+                  if (item == null && _error == null)
+                    const Center(child: CircularProgressIndicator()),
+                  if (item != null && task != null) ...[
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        item['title'] as String,
+                        style: TextStyle(
+                          fontSize: wide ? 34 : 24,
+                          height: 1.15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      item['repository'] as String,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: RelayTokens.muted,
+                      ),
+                    ),
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: [
+                        TextButton.icon(
+                          onPressed: () => _openGithub(item['url'] as String),
+                          icon: const Icon(LucideIcons.externalLink, size: 15),
+                          label: const Text('View on GitHub'),
+                        ),
+                        if (task['endedAt'] == null)
+                          OutlinedButton(
+                            onPressed: _stopping ? null : _cancel,
+                            child: Text(
+                              _stopping ? 'Stopping…' : 'Stop investigation',
+                            ),
+                          ),
+                      ],
+                    ),
+                    SegmentedButton<String>(
+                      segments: [
+                        for (final view in [
+                          'Overview',
+                          if (widget.pullRequests) 'Context',
+                          'Runs',
+                        ])
+                          ButtonSegment(value: view, label: Text(view)),
+                      ],
+                      selected: {_tab},
+                      showSelectedIcon: false,
+                      onSelectionChanged: (selected) =>
+                          setState(() => _tab = selected.single),
+                      style: SegmentedButton.styleFrom(
+                        textStyle: Theme.of(context).textTheme.labelSmall,
+                        minimumSize: const Size(0, 44),
+                        selectedBackgroundColor: RelayTokens.selected,
+                        selectedForegroundColor: RelayTokens.text,
+                        foregroundColor: RelayTokens.muted,
+                        side: const BorderSide(color: RelayTokens.border),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (_tab == 'Overview')
+                      _overview(item, task)
+                    else if (_tab == 'Context')
+                      _contextContent(
+                        item['context'] as Map<String, dynamic>?,
+                        finished: task['endedAt'] != null,
+                      )
+                    else
+                      ExecutionHistory(
+                        groups: (item['runGroups'] as List)
+                            .cast<Map<String, dynamic>>(),
+                        verification: widget.pullRequests,
+                        dateLabel: _dateLabel,
+                        viewResult: _viewResult,
+                        openRun: _openRun,
+                      ),
+                  ],
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
