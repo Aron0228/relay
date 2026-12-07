@@ -2,6 +2,7 @@ import {
   AuthorizationDecision,
   getAuthorizationMetadata,
 } from '@loopback/authorization';
+import type {ParameterObject, ReferenceObject} from '@loopback/rest';
 import {
   IAM_ACTION,
   IAM_AUTHORIZER_BINDING_KEY,
@@ -10,6 +11,8 @@ import {
   IamRequest,
 } from '../../authorization';
 import {Client} from '@loopback/testlab';
+import {mkdir, writeFile, rm} from 'node:fs/promises';
+import filePath from 'node:path';
 import {randomBytes, randomInt, randomUUID} from 'node:crypto';
 import {afterAll, beforeAll, describe, expect, it, vi} from 'vitest';
 import type {RelayApplication} from '../../application';
@@ -20,12 +23,17 @@ import type {
   GithubPullRequestRepository,
   GithubRepositoryRepository,
   RunRepository,
+  RunEventRepository,
   TaskRepository,
   UserRepository,
   WorkspaceMemberRepository,
   WorkspaceRepository,
 } from '../../repositories';
-import type {SessionService, SessionStoreService} from '../../services';
+import type {
+  WorkerService,
+  SessionService,
+  SessionStoreService,
+} from '../../services';
 import {setupApplication} from './test-helper';
 
 const authorizationExceptions = new Set([
@@ -70,7 +78,6 @@ describe('IAM authorization (acceptance)', () => {
   let jakeMembershipId: string;
 
   beforeAll(async () => {
-    vi.stubEnv('AI_ALLOWED_ORIGINS', 'https://example.com');
     ({app, client} = await setupApplication());
     users = await app.get('repositories.UserRepository');
     workspaces = await app.get('repositories.WorkspaceRepository');
@@ -235,7 +242,6 @@ describe('IAM authorization (acceptance)', () => {
       if (userIds.length) await users.deleteAll({id: {inq: userIds}});
     } finally {
       await app?.stop();
-      vi.unstubAllEnvs();
     }
   });
 
@@ -324,6 +330,12 @@ describe('IAM authorization (acceptance)', () => {
             userId: userIds[1],
             invitationId: invitation.id,
             filename: 'foo.webp',
+            taskId,
+            scheduleId: randomUUID(),
+            candidateId: randomUUID(),
+            conversationId: randomUUID(),
+            evidenceId: randomUUID(),
+            insightId: randomUUID(),
             patchId: randomUUID(),
           };
           const url = path.replace(
@@ -334,8 +346,17 @@ describe('IAM authorization (acceptance)', () => {
             'Authorization',
             `Bearer ${tokens[0]}`,
           );
-          if (path === '/api/issues' || path === '/api/pull-requests')
+          if (
+            operation.parameters?.some(
+              (parameter: ParameterObject | ReferenceObject) =>
+                'in' in parameter &&
+                parameter.in === 'query' &&
+                parameter.name === 'workspaceId' &&
+                parameter.required,
+            )
+          ) {
             request.query({workspaceId: workspaceIds[0]});
+          }
           if (method === 'post' || method === 'patch') {
             if (path.endsWith('/avatar'))
               request.set('Content-Type', 'image/png').send(Buffer.from('foo'));
@@ -373,7 +394,7 @@ describe('IAM authorization (acceptance)', () => {
       evaluate.mockRestore();
       await invitations.deleteAll({id: invitation.id});
     }
-  });
+  }, 30000);
 
   it('allows authenticated users to manage their own collections and denies unauthenticated requests', async () => {
     for (const url of [
@@ -530,6 +551,7 @@ describe('IAM authorization (acceptance)', () => {
         '/activity',
         '/media/stream',
         '/media/video',
+        `/media/screenshots/${randomUUID()}`,
       ]) {
         await client
           .get(`/api/runs/${runIds[0]}${suffix}`)
@@ -538,6 +560,49 @@ describe('IAM authorization (acceptance)', () => {
       }
     } finally {
       evaluate.mockRestore();
+    }
+  });
+
+  it('serves screenshot evidence only to readers of the owning run', async () => {
+    const workers = await app.get<WorkerService>('services.WorkerService');
+    const events = await app.get<RunEventRepository>(
+      'repositories.RunEventRepository',
+    );
+    const evidenceId = randomUUID();
+    const directory = filePath.join(
+      filePath.dirname(workers.videoPath(runIds[0])),
+      'screenshots',
+    );
+    await mkdir(directory, {recursive: true});
+    await writeFile(
+      filePath.join(directory, `${evidenceId}.jpg`),
+      Buffer.from('foo'),
+    );
+    await events.create({
+      id: evidenceId,
+      runId: runIds[0],
+      type: 'agent.evidence',
+      payload: {screenshotFile: `${runIds[0]}/screenshots/${evidenceId}.jpg`},
+    });
+    const url = `/api/runs/${runIds[0]}/media/screenshots/${evidenceId}`;
+
+    try {
+      await client
+        .get(url)
+        .set('Authorization', `Bearer ${tokens[1]}`)
+        .expect(200)
+        .expect('Content-Type', /image\/jpeg/);
+      await client
+        .get(url)
+        .set('Authorization', `Bearer ${tokens[3]}`)
+        .expect(404);
+      await client
+        .get(`/api/runs/${runIds[1]}/media/screenshots/${evidenceId}`)
+        .set('Authorization', `Bearer ${tokens[1]}`)
+        .expect(404);
+    } finally {
+      await events.deleteById(evidenceId);
+      await rm(filePath.join(directory, `${evidenceId}.jpg`), {force: true});
     }
   });
 

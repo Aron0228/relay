@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../theme.dart';
 
@@ -53,11 +54,16 @@ class WorkspaceFrame extends StatelessWidget {
                         label: const Text('Back'),
                       )
                     else
-                      const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Text(
-                          'Relay',
-                          style: TextStyle(color: RelayTokens.muted),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 8,
+                        ),
+                        child: SvgPicture.asset(
+                          'assets/relay-icon.svg',
+                          width: 26,
+                          height: 26,
+                          semanticsLabel: 'Relay',
                         ),
                       ),
                     const Spacer(),

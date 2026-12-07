@@ -18,17 +18,24 @@ export class AuthCallback implements OnInit {
 
   async ngOnInit(): Promise<void> {
     const code = this.route.snapshot.queryParamMap.get('exchange_code');
+
     this.location.replaceState('/auth/callback');
 
     try {
       if (!code) throw new Error('Missing exchange code');
 
       await firstValueFrom(this.sessions.exchange(code));
+
       const profile = await this.sessions.refresh();
 
       if (!profile) throw new Error('Session unavailable');
 
-      await this.router.navigateByUrl(consumeIssueUrl() ?? '/workspaces', { replaceUrl: true });
+      const issueUrl = consumeIssueUrl();
+
+      await this.router.navigateByUrl(issueUrl ?? '/workspaces', {
+        replaceUrl: true,
+        state: issueUrl ? undefined : { workspacePickerAfterSignIn: true },
+      });
     } catch {
       this.sessions.clear();
       this.sessions.error.set('Could not sign in. Please try again.');

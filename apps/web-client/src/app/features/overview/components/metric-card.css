@@ -1,0 +1,162 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.metric-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.value {
+  margin: 16px 0 12px;
+  font-size: 34px;
+  font-weight: 500;
+  letter-spacing: -1.2px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.value > span:not(.unavailable) {
+  font-size: 20px;
+  letter-spacing: -0.5px;
+  margin-left: 3px;
+}
+
+.unavailable {
+  color: var(--color-muted);
+}
+
+.comparison {
+  display: block;
+  align-items: baseline;
+  gap: 7px;
+  min-height: 16px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.comparison small {
+  font-size: inherit;
+  color: var(--color-muted);
+}
+
+.help {
+  position: relative;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+summary {
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  font-size: 10px;
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary:hover,
+summary:focus-visible {
+  color: var(--color-text);
+  outline-color: var(--color-focus);
+}
+
+.help > div {
+  position: absolute;
+  z-index: 5;
+  top: 24px;
+  left: -80px;
+  width: 210px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  border-radius: 8px;
+  color: var(--color-text);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+:host(.compact) .value {
+  margin: 10px 0;
+  font-size: 22px;
+  letter-spacing: -0.5px;
+}
+
+:host(.compact) .value > span:not(.unavailable) {
+  font-size: 14px;
+}
+
+.comparison > summary {
+  display: flex;
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  gap: 7px;
+  justify-content: flex-start;
+  font-size: 11px;
+}
+
+.comparison > p {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--color-muted);
+}
+
+.comparison > summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.previous-value {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .value {
+    margin: 6px 0;
+    font-size: 1.5rem;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+
+  :host(.compact) .value {
+    font-size: 1.25rem;
+    margin: 5px 0;
+  }
+
+  .value > span:not(.unavailable),
+  :host(.compact) .value > span:not(.unavailable) {
+    font-size: 0.875rem;
+    margin-inline-start: 0;
+  }
+
+  .metric-label,
+  .previous-value {
+    font-size: 0.75rem;
+  }
+
+  .previous-value {
+    display: block;
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .help,
+  .comparison {
+    display: none;
+  }
+}

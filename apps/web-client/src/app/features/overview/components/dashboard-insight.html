@@ -1,0 +1,82 @@
+<article class="insight">
+  <div class="insight-meta">
+    <span>{{ environmentName() }}</span
+    ><span>·</span><time>{{ insight().createdAt | date: 'MMM d, HH:mm' }}</time>
+    @if (insight().answer; as answer) {
+      <span class="certainty">{{
+        answer.certainty === 'tentative'
+          ? 'Hypothesis'
+          : answer.certainty === 'insufficient'
+            ? 'Insufficient evidence'
+            : 'Sourced analysis'
+      }}</span>
+    }
+  </div>
+  @if (insight().status === 'failed') {
+    <p class="error" role="alert">
+      {{
+        insight().error || 'This analysis could not be completed. Try generating another insight().'
+      }}
+    </p>
+  }
+  @if (insight().answer; as answer) {
+    <app-markdown-content [content]="answer.answer" [baseUrl]="baseUrl()" [allowImages]="false" />
+    @if (answer.uncertainties.length) {
+      <div class="uncertainties">
+        <span>Limitations</span>
+        <ul>
+          @for (item of answer.uncertainties; track $index) {
+            <li>{{ item }}</li>
+          }
+        </ul>
+      </div>
+    }
+    <div class="insight-footer">
+      <details class="sources">
+        <summary>{{ answer.sources.length }} sources · Saved context</summary>
+        <app-content-stack [gap]="12">
+          @for (source of answer.sources; track source.id) {
+            <app-assistant-source [source]="source" />
+          }
+          <p class="muted">
+            {{ insight().snapshot.since }} – {{ insight().snapshot.until }} (exclusive, UTC).
+            Generated {{ insight().snapshot.generatedAt | date: 'medium' : 'UTC' }} UTC.
+          </p></app-content-stack
+        >
+      </details>
+      @if (insight().githubUrl) {
+        <a
+          class="quiet-button"
+          [href]="insight().githubUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          >View GitHub issue ↗</a
+        >
+      }
+      @if (
+        admin() &&
+        insight().publishable &&
+        ['unapproved', 'failed'].includes(insight().publicationStatus)
+      ) {
+        <button class="quiet-button" type="button" (click)="review.emit(insight())">
+          {{
+            insight().publicationStatus === 'failed'
+              ? 'Review publication retry'
+              : 'Review GitHub issue'
+          }}
+        </button>
+      }
+    </div>
+    @if (['pending', 'sending'].includes(insight().publicationStatus)) {
+      <p class="muted" role="status">GitHub publication queued…</p>
+    }
+    @if (insight().publicationError) {
+      <p class="error" role="alert">{{ insight().publicationError }}</p>
+    }
+    @if (!insight().publishable && insight().status === 'completed') {
+      <p class="eligibility">
+        Issue publication needs evidence from at least two independent investigations.
+      </p>
+    }
+  }
+</article>

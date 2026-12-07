@@ -1,4 +1,6 @@
-import {allowedOrigins, isApprovedOrigin} from '../ai/config';
+import {mkdir} from 'node:fs/promises';
+import path from 'node:path';
+import {isApprovedOrigin, normalizeTargetUrl} from '../ai/config';
 import {
   Browser,
   BrowserContext,
@@ -28,6 +30,9 @@ export class PlaywrightInterface {
   ) {}
 
   async start(): Promise<void> {
+    const target = this.input.agentInput
+      ? new URL(normalizeTargetUrl(this.input.agentInput.targetUrl))
+      : undefined;
     this.browser = await chromium.launch({
       headless: true,
       handleSIGINT: false,
@@ -43,8 +48,8 @@ export class PlaywrightInterface {
     });
 
     this.page = await this.context.newPage();
-    if (this.input.agentInput) {
-      const origins = allowedOrigins();
+    if (target) {
+      const origins = [target.origin];
       const protectNavigation = async (page: Page) => {
         const session = await this.context!.newCDPSession(page);
 
@@ -160,6 +165,25 @@ export class PlaywrightInterface {
 
   async text(selector: string | BrowserLocator): Promise<string> {
     return this.locator(selector).innerText();
+  }
+
+  async captureScreenshot(id: string) {
+    const directory = path.join(this.input.videoDirectory, 'screenshots');
+    await mkdir(directory, {recursive: true});
+    const file = path.join(directory, `${id}.jpg`);
+    const buffer = await this.getPage().screenshot({
+      path: file,
+      type: 'jpeg',
+      quality: 70,
+      fullPage: false,
+    });
+
+    return {
+      url: `data:image/jpeg;base64,${buffer.toString('base64')}`,
+      detail: 'high' as const,
+      file: `${this.input.runId}/screenshots/${id}.jpg`,
+      pageUrl: this.getPage().url(),
+    };
   }
 
   async snapshot(): Promise<string> {

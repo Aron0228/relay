@@ -115,10 +115,14 @@ class _SessionPageState extends State<SessionPage> {
                           width: 80,
                           height: 80,
                           decoration: BoxDecoration(
-                            color: RelayTokens.logo,
+                            color: RelayTokens.surface,
                             borderRadius: BorderRadius.circular(
                               RelayTokens.radius,
                             ),
+                          ),
+                          child: SvgPicture.asset(
+                            'assets/relay-icon.svg',
+                            excludeFromSemantics: true,
                           ),
                         ),
                       ),

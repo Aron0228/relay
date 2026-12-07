@@ -4,7 +4,7 @@ import { RunStatus } from '../execution.models';
 @Component({
   selector: 'app-run-status',
   template:
-    '<span class="badge" [attr.data-status]="status()"><span class="dot"></span>{{ labels[status()] }}</span>',
+    '<span class="badge" [class.mobile-compact]="mobileCompact()" [attr.data-status]="status()"><span class="dot" aria-hidden="true"></span>{{ labels[status()] }}</span>',
   styles: `
     .badge {
       display: inline-flex;
@@ -34,10 +34,24 @@ import { RunStatus } from '../execution.models';
     [data-status='completed'] {
       color: var(--color-success);
     }
+    @media (max-width: 700px) {
+      .mobile-compact {
+        border: 0;
+        background: transparent;
+        padding: 0;
+        white-space: normal;
+        font-size: 0.8125rem;
+      }
+      .mobile-compact .dot {
+        flex: 0 0 6px;
+      }
+    }
   `,
 })
 export class RunStatusBadge {
   readonly status = input.required<RunStatus>();
+  readonly mobileCompact = input(false);
+
   protected readonly labels = {
     queued: 'Queued',
     running: 'In progress',

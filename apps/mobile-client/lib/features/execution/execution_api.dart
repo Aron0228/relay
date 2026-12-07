@@ -8,7 +8,7 @@ class TestRun {
   String get id => data['id'] as String;
   String get title => data['title'] as String;
   String get status => data['status'] as String;
-  String get shortId => id.substring(0, 8);
+  String get shortId => id.length > 8 ? id.substring(0, 8) : id;
   bool get active => status == 'queued' || status == 'running';
   bool get hasVideo => data['videoFile'] != null;
   bool get stopping => data['cancelRequested'] == true;
@@ -21,6 +21,30 @@ class RunEvent {
   int get sequence => int.parse(data['sequence'].toString());
   String get type => data['type'] as String;
   Map<String, dynamic> get payload => data['payload'] as Map<String, dynamic>;
+}
+
+class WorkerAvailability {
+  WorkerAvailability(Map<String, dynamic> data)
+    : state = data['state'] as String,
+      slotLimit = data['slotLimit'] as int,
+      occupiedSlots = data['occupiedSlots'] as int,
+      admissionSlots = data['admissionSlots'] as int,
+      queuedRuns = data['queuedRuns'] as int;
+
+  final String state;
+  final int slotLimit, occupiedSlots, admissionSlots, queuedRuns;
+
+  String get message => switch (state) {
+    'paused' => 'The worker queue is paused. New runs wait in the queue.',
+    'no-consumers' =>
+      'No worker queue consumers are connected. New runs wait in the queue.',
+    'unknown' =>
+      'Worker connection status is unavailable. Counts show scheduler capacity only.',
+    _ =>
+      admissionSlots > 0
+          ? 'The scheduler has room for more runs. Shared capacity can change before a run starts.'
+          : 'No scheduler slots are available to this workspace. New runs wait in the queue.',
+  };
 }
 
 class ExecutionApi {
@@ -63,6 +87,13 @@ class ExecutionApi {
           .map((item) => TestRun(item as Map<String, dynamic>))
           .toList(),
       cursor: data['nextCursor'] as String?,
+    );
+  }
+
+  Future<WorkerAvailability> availability(String workspaceId) async {
+    final query = Uri(queryParameters: {'workspaceId': workspaceId}).query;
+    return WorkerAvailability(
+      await _get('/availability?$query') as Map<String, dynamic>,
     );
   }
 

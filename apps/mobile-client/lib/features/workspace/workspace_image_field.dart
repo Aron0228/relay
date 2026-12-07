@@ -13,11 +13,13 @@ class WorkspaceImageField extends StatefulWidget {
     required this.onChanged,
     this.url,
     this.compact = false,
+    this.previewSize = 88,
   });
   final SessionService sessions;
   final String name;
   final String? url;
   final bool compact;
+  final double previewSize;
   final void Function(({Uint8List bytes, String contentType})? image) onChanged;
 
   @override
@@ -124,8 +126,8 @@ class _WorkspaceImageFieldState extends State<WorkspaceImageField> {
                 onTap: _choose,
                 borderRadius: BorderRadius.circular(14),
                 child: Container(
-                  width: 88,
-                  height: 88,
+                  width: widget.previewSize,
+                  height: widget.previewSize,
                   decoration: BoxDecoration(
                     border: Border.all(color: Theme.of(context).dividerColor),
                     borderRadius: BorderRadius.circular(14),
@@ -135,7 +137,7 @@ class _WorkspaceImageFieldState extends State<WorkspaceImageField> {
                           name: widget.name,
                           url: widget.url,
                           sessions: widget.sessions,
-                          size: 86,
+                          size: widget.previewSize - 2,
                         )
                       : ClipRRect(
                           borderRadius: BorderRadius.circular(14),

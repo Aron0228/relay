@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'features/workspace/workspace_api.dart';
 import 'features/workspace/workspace_avatar.dart';
@@ -9,6 +10,8 @@ import 'theme.dart';
 import 'session_service.dart';
 import 'features/execution/execution_page.dart';
 import 'features/issues/issues_page.dart';
+import 'features/assistant/assistant_page.dart';
+import 'features/dashboard/dashboard_page.dart';
 
 const _navigation = [
   (
@@ -50,15 +53,23 @@ class WorkspaceShell extends StatefulWidget {
   State<WorkspaceShell> createState() => _WorkspaceShellState();
 }
 
+enum _WorkspacePicker { selectionRequired, switching, hidden }
+
 class _WorkspaceShellState extends State<WorkspaceShell> {
+  var _assistantKey = GlobalKey<AssistantPageState>();
+  var _dashboardKey = GlobalKey<DashboardPageState>();
+  final _issuesKey = GlobalKey<IssuesPageState>();
+  final _pullRequestsKey = GlobalKey<IssuesPageState>();
+  final _runsKey = GlobalKey<ExecutionPageState>();
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _searchController = TextEditingController();
   String _selected = 'Overview';
+  bool _assistantCanStartNew = false;
   WorkspaceApi? _workspaceApi;
   List<Map<String, dynamic>> _workspaces = [];
   bool _workspaceReady = false;
   bool _workspaceMenuOpen = false;
-  bool _showWorkspaceList = true;
+  _WorkspacePicker _workspacePicker = _WorkspacePicker.selectionRequired;
   String? _workspaceError;
   Map<String, dynamic>? get _workspace => _workspaces
       .where((item) => item['id'] == widget.sessions?.workspaceId)
@@ -80,12 +91,18 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   }
 
   Future<void> _chooseWorkspace(String id) async {
+    final previous = widget.sessions!.workspaceId;
     await widget.sessions!.selectWorkspace(id);
 
     if (mounted) {
       setState(() {
-        _showWorkspaceList = false;
+        if (previous != id) {
+          _dashboardKey = GlobalKey<DashboardPageState>();
+          _assistantKey = GlobalKey<AssistantPageState>();
+        }
+        _workspacePicker = _WorkspacePicker.hidden;
         _selected = 'Overview';
+        _assistantCanStartNew = false;
       });
     }
   }
@@ -116,7 +133,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
       setState(() {
         _workspaces = workspaces;
-        if (!validSelection) _showWorkspaceList = true;
+        if (!validSelection) {
+          _workspacePicker = _WorkspacePicker.selectionRequired;
+        }
         _workspaceReady = true;
         _workspaceError = null;
       });
@@ -147,7 +166,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   }
 
   void _select(String name, bool mobile) {
-    setState(() => _selected = name);
+    setState(() {
+      if (_selected != name) _assistantCanStartNew = false;
+      _selected = name;
+    });
 
     if (mobile) Navigator.of(context).pop();
   }
@@ -194,15 +216,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             else
               Row(
                 children: [
-                  const Expanded(
-                    child: Text(
-                      'Relay',
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                  SvgPicture.asset(
+                    'assets/relay-icon.svg',
+                    width: 32,
+                    height: 32,
+                    semanticsLabel: 'Relay',
                   ),
+                  const Spacer(),
                   IconButton(
                     tooltip: 'Search navigation',
                     onPressed: _search,
@@ -232,7 +252,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                   if (mobile) Navigator.pop(context);
 
                   if (id == '_all') {
-                    setState(() => _showWorkspaceList = true);
+                    setState(
+                      () => _workspacePicker = _WorkspacePicker.switching,
+                    );
                   } else if (id == '_create') {
                     _createWorkspace();
                   } else {
@@ -492,86 +514,148 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     );
   }
 
-  Widget _content(bool mobile) => Container(
-    margin: EdgeInsets.fromLTRB(mobile ? 8 : 0, mobile ? 0 : 8, 8, 8),
-    padding: EdgeInsets.all(mobile ? RelayTokens.medium : RelayTokens.large),
-    decoration: BoxDecoration(
-      color: RelayTokens.content,
-      border: Border.all(color: RelayTokens.border),
-      borderRadius: BorderRadius.circular(RelayTokens.radius),
-    ),
-    child: SizedBox.expand(
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _selected,
-              style: TextStyle(
-                fontSize: mobile ? 26 : 32,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -1,
-              ),
-            ),
-            if (widget.sessions != null && _workspaceError != null)
-              TextButton(
-                onPressed: _loadWorkspaces,
-                child: Text(_workspaceError!),
-              ),
-            if (widget.sessions != null &&
-                !_workspaceReady &&
-                _workspaceError == null)
-              const CircularProgressIndicator(),
-            if (widget.sessions != null &&
-                _workspaceReady &&
-                (_workspace == null || _selected == 'Workspace Settings'))
-              Padding(
-                padding: const EdgeInsets.only(top: 24),
-                child: WorkspaceSettings(
-                  key: ValueKey('${_workspace?['id']}-${_workspace?['role']}'),
-                  sessions: widget.sessions!,
-                  workspace: _workspace,
-                  onChanged: _loadWorkspaces,
-                ),
-              ),
-            if (widget.sessions != null &&
-                _workspace != null &&
-                (_selected == 'Workers' || _selected == 'Runs'))
-              Padding(
-                padding: const EdgeInsets.only(top: 24),
-                child: ExecutionPage(
-                  key: ValueKey('${widget.sessions!.workspaceId}-$_selected'),
-                  sessions: widget.sessions!,
-                  workers: _selected == 'Workers',
-                ),
-              ),
-            if (widget.sessions != null &&
-                _workspace != null &&
-                (_selected == 'Issues' || _selected == 'Pull Requests'))
-              Padding(
-                padding: const EdgeInsets.only(top: 24),
-                child: IssuesPage(
-                  key: ValueKey('${widget.sessions!.workspaceId}-$_selected'),
-                  sessions: widget.sessions!,
-                  pullRequests: _selected == 'Pull Requests',
-                ),
-              ),
-            if (widget.error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: RelayTokens.medium),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    widget.error!,
-                    style: const TextStyle(color: RelayTokens.error),
+  Widget _content(bool mobile) {
+    final assistant = _selected == 'Assistant' && _workspace != null;
+    final overview = _selected == 'Overview' && _workspace != null;
+    final refreshIndex =
+        mobile &&
+        _workspace != null &&
+        ['Issues', 'Pull Requests', 'Runs'].contains(_selected);
+    final sectionSpacing = EdgeInsets.only(top: mobile ? 0 : 24);
+    Widget content = assistant
+        ? AssistantPage(
+            key: _assistantKey,
+            mobile: mobile,
+            sessions: widget.sessions!,
+            onCanStartNewChanged: (enabled) {
+              setState(() => _assistantCanStartNew = enabled);
+            },
+          )
+        : SingleChildScrollView(
+            physics: (mobile && overview) || refreshIndex
+                ? const AlwaysScrollableScrollPhysics()
+                : null,
+            padding: mobile ? const EdgeInsets.all(16) : EdgeInsets.zero,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!mobile)
+                  Text(
+                    _selected,
+                    style: const TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -1,
+                    ),
                   ),
-                ),
-              ),
-          ],
-        ),
+                if (widget.sessions != null && _workspaceError != null)
+                  TextButton(
+                    onPressed: _loadWorkspaces,
+                    child: Text(_workspaceError!),
+                  ),
+                if (widget.sessions != null &&
+                    _workspaceReady &&
+                    (_workspace == null || _selected == 'Workspace Settings'))
+                  Padding(
+                    padding: sectionSpacing,
+                    child: WorkspaceSettings(
+                      key: ValueKey(
+                        '${_workspace?['id']}-${_workspace?['role']}',
+                      ),
+                      sessions: widget.sessions!,
+                      workspace: _workspace,
+                      profileAvatarUrl: widget.profile['avatarUrl'] as String?,
+                      mobile: mobile,
+                      currentWorkspace: () => _workspace,
+                      onChanged: _loadWorkspaces,
+                    ),
+                  ),
+                if (overview)
+                  Padding(
+                    padding: sectionSpacing,
+                    child: DashboardPage(
+                      key: _dashboardKey,
+                      sessions: widget.sessions!,
+                      admin:
+                          _workspace?['role'] == 'admin' ||
+                          _workspace?['isOwner'] == true,
+                      showRefresh: !mobile,
+                    ),
+                  ),
+                if (_workspace != null &&
+                    (_selected == 'Workers' || _selected == 'Runs'))
+                  Padding(
+                    padding: sectionSpacing,
+                    child: ExecutionPage(
+                      key: _selected == 'Runs'
+                          ? _runsKey
+                          : ValueKey('${widget.sessions!.workspaceId}-Workers'),
+                      sessions: widget.sessions!,
+                      workers: _selected == 'Workers',
+                    ),
+                  ),
+                if (_workspace != null &&
+                    (_selected == 'Issues' || _selected == 'Pull Requests'))
+                  Padding(
+                    padding: sectionSpacing,
+                    child: IssuesPage(
+                      key: _selected == 'Issues'
+                          ? _issuesKey
+                          : _pullRequestsKey,
+                      sessions: widget.sessions!,
+                      pullRequests: _selected == 'Pull Requests',
+                    ),
+                  ),
+                if (widget.error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: RelayTokens.medium),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        widget.error!,
+                        style: const TextStyle(color: RelayTokens.error),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+
+    if (mobile && overview) {
+      content = RefreshIndicator(onRefresh: _refreshOverview, child: content);
+    } else if (refreshIndex) {
+      content = RefreshIndicator(onRefresh: _refreshIndex, child: content);
+    }
+
+    if (mobile) return SizedBox.expand(child: content);
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+      padding: EdgeInsets.all(assistant ? 0 : RelayTokens.large),
+      decoration: BoxDecoration(
+        color: RelayTokens.content,
+        border: Border.all(color: RelayTokens.border),
+        borderRadius: BorderRadius.circular(RelayTokens.radius),
       ),
-    ),
-  );
+      child: Material(
+        type: MaterialType.transparency,
+        child: SizedBox.expand(child: content),
+      ),
+    );
+  }
+
+  Future<void> _refreshOverview() async {
+    await _dashboardKey.currentState?.refresh();
+  }
+
+  Future<void> _refreshIndex() async {
+    await switch (_selected) {
+      'Issues' => _issuesKey.currentState?.refresh(),
+      'Pull Requests' => _pullRequestsKey.currentState?.refresh(),
+      'Runs' => _runsKey.currentState?.refresh(),
+      _ => null,
+    };
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -593,7 +677,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       }
 
       if (widget.sessions != null &&
-          (_showWorkspaceList || _workspace == null)) {
+          (_workspacePicker != _WorkspacePicker.hidden || _workspace == null)) {
+        final currentId = _workspace?['id'] as String?;
         return WorkspaceSelection(
           sessions: widget.sessions!,
           workspaces: _workspaces,
@@ -601,6 +686,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           onCreate: _createWorkspace,
           onRefresh: _loadWorkspaces,
           onSignOut: widget.onSignOut,
+          onBack:
+              _workspacePicker == _WorkspacePicker.switching &&
+                  currentId != null
+              ? () => _chooseWorkspace(currentId)
+              : null,
           name: _name,
         );
       }
@@ -609,9 +699,51 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         key: _scaffoldKey,
         appBar: mobile
             ? AppBar(
-                title: Text(_selected, style: const TextStyle(fontSize: 16)),
+                title: Text(
+                  _selected,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
                 centerTitle: true,
                 backgroundColor: RelayTokens.background,
+                surfaceTintColor: Colors.transparent,
+                scrolledUnderElevation: 0,
+                shape: const Border(
+                  bottom: BorderSide(color: RelayTokens.border),
+                ),
+                actions: [
+                  if (_selected == 'Assistant' && _workspace != null) ...[
+                    IconButton(
+                      tooltip: 'Conversation history',
+                      onPressed: () =>
+                          _assistantKey.currentState?.showConversationHistory(),
+                      icon: const Icon(LucideIcons.history, size: 20),
+                    ),
+                    IconButton(
+                      tooltip: 'New conversation',
+                      onPressed: _assistantCanStartNew
+                          ? () => _assistantKey.currentState
+                                ?.startNewConversation()
+                          : null,
+                      icon: const Icon(LucideIcons.plus, size: 21),
+                    ),
+                  ],
+                  if (_selected == 'Overview' && _workspace != null)
+                    IconButton(
+                      tooltip: 'Refresh dashboard',
+                      onPressed: _refreshOverview,
+                      icon: const Icon(LucideIcons.refreshCw, size: 18),
+                    ),
+                  if (_workspace != null &&
+                      ['Issues', 'Pull Requests', 'Runs'].contains(_selected))
+                    IconButton(
+                      tooltip: 'Refresh ${_selected.toLowerCase()}',
+                      onPressed: _refreshIndex,
+                      icon: const Icon(LucideIcons.refreshCw, size: 18),
+                    ),
+                ],
                 leading: IconButton(
                   tooltip: 'Open menu',
                   icon: const Icon(LucideIcons.menu),

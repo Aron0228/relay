@@ -1,8 +1,9 @@
 import { SelectField } from '../../../shared/select-field';
-import { Component, HostListener, inject, OnInit, signal } from '@angular/core';
+import { Component, HostListener, inject, input, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Environment, WorkspaceService } from '../workspace.service';
+import { LucideDynamicIcon, LucideEllipsis } from '@lucide/angular';
 import { WorkspaceSidePanel } from './workspace-side-panel';
 
 interface Installation {
@@ -10,6 +11,7 @@ interface Installation {
   githubId: number;
   accountLogin: string;
 }
+
 interface Repository {
   id: string;
   githubId: number;
@@ -17,14 +19,17 @@ interface Repository {
   fullName: string;
   defaultEnvironmentId?: string | null;
 }
+
 interface AvailableInstallation {
   githubId: number;
   accountLogin: string;
 }
+
 interface AvailableRepository {
   githubId: number;
   fullName: string;
 }
+
 interface Connection {
   installations: Installation[];
   repositories: Repository[];
@@ -32,7 +37,7 @@ interface Connection {
 
 @Component({
   selector: 'app-workspace-github-settings',
-  imports: [SelectField, FormsModule, WorkspaceSidePanel],
+  imports: [SelectField, FormsModule, WorkspaceSidePanel, LucideDynamicIcon],
   styleUrl: './workspace-manager.css',
   styles: `
     :host {
@@ -43,6 +48,17 @@ interface Connection {
     }
     .connections {
       margin-top: 28px;
+    }
+    .mobile-settings .section-heading {
+      flex-direction: column;
+      align-items: start;
+    }
+    .mobile-settings .connections {
+      margin-top: 20px;
+    }
+    .mobile-settings .installation-heading {
+      margin: 16px 0 6px;
+      font-size: 1rem;
     }
     .section-heading,
     .github-actions {
@@ -55,90 +71,145 @@ interface Connection {
     }
   `,
   template: `
-    @if (error()) {
-      <p class="error" role="alert">{{ error() }}</p>
-    }
-    <div class="section-heading">
-      <div>
-        <h2>GitHub</h2>
-        <p>Connect repositories to an approved test environment.</p>
+    <div [class.mobile-settings]="mobile()">
+      @if (error()) {
+        <p class="error" role="alert">{{ error() }}</p>
+      }
+      <div class="section-heading integration-heading">
+        <div>
+          <h2>{{ mobile() ? 'Integration' : 'GitHub' }}</h2>
+          <p>Connect repositories to an approved test environment.</p>
+        </div>
+        @if (workspaces.admin()) {
+          <div class="row-actions github-actions">
+            <button [disabled]="busy()" (click)="openGithub()">Install GitHub App</button>
+            <button [disabled]="busy()" (click)="refresh()">Refresh</button>
+            <button class="primary" [disabled]="busy()" (click)="openConnection()">
+              Connect installation
+            </button>
+          </div>
+        }
       </div>
-      @if (workspaces.admin()) {
-        <div class="row-actions github-actions">
-          <button [disabled]="busy()" (click)="openGithub()">Install GitHub App</button>
-          <button [disabled]="busy()" (click)="refresh()">Refresh</button>
-          <button class="primary" [disabled]="busy()" (click)="openConnection()">
-            Connect installation
+      @if (mobile()) {
+        <h2 class="installation-heading">Installations</h2>
+      }
+      <div class="item-list">
+        @for (installation of connection().installations; track installation.id) {
+          <div class="row">
+            <div class="identity">
+              <strong>{{ installation.accountLogin }}</strong
+              ><span>Installation #{{ installation.githubId }}</span>
+            </div>
+            @if (workspaces.admin()) {
+              @if (mobile()) {
+                <details class="settings-menu">
+                  <summary [attr.aria-label]="'Options for ' + installation.accountLogin">
+                    <svg [lucideIcon]="more" [size]="18" aria-hidden="true"></svg>
+                  </summary>
+                  <div>
+                    <button
+                      type="button"
+                      [disabled]="busy()"
+                      (click)="closeMenu($event); openGithub(installation.id)"
+                    >
+                      Manage on GitHub
+                    </button>
+                    <button
+                      type="button"
+                      [disabled]="busy()"
+                      class="danger"
+                      (click)="closeMenu($event); disconnect('installations', installation.id)"
+                    >
+                      Disconnect
+                    </button>
+                  </div>
+                </details>
+              } @else {
+                <div class="row-actions github-actions">
+                  <button [disabled]="busy()" (click)="openGithub(installation.id)">
+                    Manage on GitHub
+                  </button>
+                  <button
+                    class="danger"
+                    [disabled]="busy()"
+                    (click)="disconnect('installations', installation.id)"
+                  >
+                    Disconnect
+                  </button>
+                </div>
+              }
+            }
+          </div>
+        } @empty {
+          <p class="empty">No GitHub installation connected.</p>
+        }
+      </div>
+      <div class="section-heading connections">
+        <div>
+          <h2>Repositories</h2>
+          <p>Choose the environment used to test each repository.</p>
+        </div>
+        @if (workspaces.admin()) {
+          <button
+            [disabled]="busy() || !connection().installations.length"
+            (click)="openRepository()"
+          >
+            Add repository
           </button>
-        </div>
-      }
-    </div>
-    <div class="item-list">
-      @for (installation of connection().installations; track installation.id) {
-        <div class="row">
-          <div class="identity">
-            <strong>{{ installation.accountLogin }}</strong
-            ><span>Installation #{{ installation.githubId }}</span>
-          </div>
-          @if (workspaces.admin()) {
-            <div class="row-actions github-actions">
-              <button [disabled]="busy()" (click)="openGithub(installation.id)">
-                Manage on GitHub
-              </button>
-              <button
-                class="danger"
-                [disabled]="busy()"
-                (click)="disconnect('installations', installation.id)"
-              >
-                Disconnect
-              </button>
-            </div>
-          }
-        </div>
-      } @empty {
-        <p class="empty">No GitHub installation connected.</p>
-      }
-    </div>
-    <div class="section-heading connections">
-      <div>
-        <h2>Repositories</h2>
-        <p>Choose the environment used to test each repository.</p>
+        }
       </div>
-      @if (workspaces.admin()) {
-        <button
-          [disabled]="busy() || !connection().installations.length"
-          (click)="openRepository()"
-        >
-          Add repository
-        </button>
+      @if (workspaces.admin() && !environments().length) {
+        <p>Connect a repository, then configure its test environments.</p>
       }
-    </div>
-    @if (workspaces.admin() && !environments().length) {
-      <p>Connect a repository, then configure its environments in the Environments tab.</p>
-    }
-    <div class="item-list">
-      @for (repository of connection().repositories; track repository.id) {
-        <div class="row environment-row">
-          <div class="identity">
-            <strong>{{ repository.fullName }}</strong
-            ><span>{{ environmentName(repository.defaultEnvironmentId) }}</span>
-          </div>
-          @if (workspaces.admin()) {
-            <div class="row-actions">
-              <button [disabled]="busy()" (click)="openRepository(repository)">Edit</button
-              ><button
-                class="danger"
-                [disabled]="busy()"
-                (click)="disconnect('repositories', repository.id)"
-              >
-                Remove
-              </button>
+      <div class="item-list">
+        @for (repository of connection().repositories; track repository.id) {
+          <div class="row environment-row">
+            <div class="identity">
+              <strong>{{ repository.fullName }}</strong
+              ><span>{{ environmentName(repository.defaultEnvironmentId) }}</span>
             </div>
-          }
-        </div>
-      } @empty {
-        <p class="empty">No repository configured.</p>
-      }
+            @if (workspaces.admin()) {
+              @if (mobile()) {
+                <details class="settings-menu">
+                  <summary [attr.aria-label]="'Options for ' + repository.fullName">
+                    <svg [lucideIcon]="more" [size]="18" aria-hidden="true"></svg>
+                  </summary>
+                  <div>
+                    <button
+                      type="button"
+                      [disabled]="busy()"
+                      (click)="closeMenu($event); openRepository(repository)"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      [disabled]="busy()"
+                      class="danger"
+                      (click)="closeMenu($event); disconnect('repositories', repository.id)"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </details>
+              } @else {
+                <div class="row-actions">
+                  <button [disabled]="busy()" (click)="openRepository(repository)">Edit</button
+                  ><button
+                    class="danger"
+                    [disabled]="busy()"
+                    (click)="disconnect('repositories', repository.id)"
+                  >
+                    Remove
+                  </button>
+                </div>
+              }
+            }
+          </div>
+        } @empty {
+          <p class="empty">No repository configured.</p>
+        }
+      </div>
     </div>
     @if (panel()) {
       <app-workspace-side-panel
@@ -227,6 +298,14 @@ interface Connection {
   `,
 })
 export class WorkspaceGithubSettings implements OnInit {
+  readonly mobile = input(false);
+
+  protected readonly more = LucideEllipsis;
+
+  protected closeMenu(event: Event) {
+    (event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');
+  }
+
   protected readonly workspaces = inject(WorkspaceService);
   protected readonly connection = signal<Connection>({ installations: [], repositories: [] });
   protected readonly environments = signal<Environment[]>([]);
@@ -235,7 +314,9 @@ export class WorkspaceGithubSettings implements OnInit {
   protected readonly panel = signal<'connection' | 'repository' | null>(null);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+
   private waitingForGithub = false;
+
   protected githubInstallationId = 0;
   protected installationId = '';
   protected githubRepositoryId = 0;
@@ -262,6 +343,7 @@ export class WorkspaceGithubSettings implements OnInit {
       this.workspaces.request<Connection>('GET', this.path()),
       this.workspaces.environments(),
     ]);
+
     this.connection.set(connection);
     this.environments.set(environments);
   }
@@ -287,6 +369,7 @@ export class WorkspaceGithubSettings implements OnInit {
   protected returnedFromGithub() {
     if (this.waitingForGithub && !this.busy()) {
       this.waitingForGithub = false;
+
       this.refresh();
     }
   }
@@ -294,6 +377,7 @@ export class WorkspaceGithubSettings implements OnInit {
   protected refresh() {
     void this.perform(async () => {
       await this.load();
+
       if (this.panel() === 'connection') {
         this.availableInstallations.set(
           await this.workspaces.request<AvailableInstallation[]>(
@@ -314,16 +398,20 @@ export class WorkspaceGithubSettings implements OnInit {
     }
 
     popup.opener = null;
+
     void this.perform(async () => {
       try {
         const path = installationId
           ? `${this.path()}/installations/${installationId}/settings-url`
           : `${this.path()}/installation-url`;
         const { url } = await this.workspaces.request<{ url: string }>('GET', path);
+
         this.waitingForGithub = true;
+
         popup.location.replace(url);
       } catch (error) {
         popup.close();
+
         throw error;
       }
     });
@@ -340,7 +428,9 @@ export class WorkspaceGithubSettings implements OnInit {
   }
   protected openConnection() {
     this.githubInstallationId = 0;
+
     this.panel.set('connection');
+
     this.refreshAvailable();
   }
   protected refreshAvailable() {
@@ -358,7 +448,9 @@ export class WorkspaceGithubSettings implements OnInit {
       await this.workspaces.request('POST', `${this.path()}/installations`, {
         githubId: this.githubInstallationId,
       });
+
       await this.load();
+
       this.panel.set(null);
     });
   }
@@ -369,14 +461,19 @@ export class WorkspaceGithubSettings implements OnInit {
       repository?.installationId ?? this.connection().installations[0]?.id ?? '';
     this.githubRepositoryId = repository?.githubId ?? 0;
     this.environmentId = repository?.defaultEnvironmentId ?? '';
+
     this.panel.set('repository');
+
     this.loadRepositories(repository?.githubId);
   }
 
   protected loadRepositories(selected = 0) {
     this.githubRepositoryId = selected;
+
     this.availableRepositories.set([]);
+
     if (!this.installationId) return;
+
     void this.perform(async () =>
       this.availableRepositories.set(
         await this.workspaces.request<AvailableRepository[]>(
@@ -394,15 +491,19 @@ export class WorkspaceGithubSettings implements OnInit {
         githubId: this.githubRepositoryId,
         environmentId: this.environmentId || null,
       });
+
       await this.load();
+
       this.panel.set(null);
     });
   }
   protected disconnect(kind: 'installations' | 'repositories', id: string) {
     if (!confirm('Disconnect this GitHub connection? Previous tasks and runs will be retained.'))
       return;
+
     void this.perform(async () => {
       await this.workspaces.request('DELETE', `${this.path()}/${kind}/${id}`);
+
       await this.load();
     });
   }

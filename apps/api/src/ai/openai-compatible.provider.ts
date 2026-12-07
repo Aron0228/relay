@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/naming-convention -- Chat Completions protocol uses snake_case fields. */
+import {readChatStream} from './chat-stream';
 import {z} from 'zod';
 import {setTimeout as delay} from 'node:timers/promises';
 import {positiveInteger} from './config';
@@ -48,12 +49,16 @@ export class OpenAiCompatibleProvider implements AiProvider {
     tools: AgentTool[],
     signal: AbortSignal,
     requiredTool?: string,
+    maxOutputTokens?: number,
+    onDelta?: (message: ChatMessage) => Promise<void>,
   ): Promise<ChatMessage> {
     const requestSignal = AbortSignal.any([
       signal,
       AbortSignal.timeout(this.timeoutMs),
     ]);
-    const retries = positiveInteger('AI_REQUEST_MAX_ATTEMPTS', 3);
+    const retries = maxOutputTokens
+      ? 1
+      : positiveInteger('AI_REQUEST_MAX_ATTEMPTS', 3);
     let response: globalThis.Response;
 
     for (let attempt = 1; ; attempt++) {
@@ -65,13 +70,30 @@ export class OpenAiCompatibleProvider implements AiProvider {
         },
         body: JSON.stringify({
           model: this.model,
-          messages,
+          messages: messages.map(({images, ...message}) =>
+            images?.length
+              ? {
+                  ...message,
+                  content: [
+                    {type: 'text', text: message.content ?? ''},
+                    ...images.map(image => ({
+                      type: 'image_url',
+                      image_url: image,
+                    })),
+                  ],
+                }
+              : message,
+          ),
           tools,
           tool_choice: requiredTool
             ? {type: 'function', function: {name: requiredTool}}
             : 'auto',
-          max_tokens: this.maxTokens,
-          stream: false,
+          max_tokens: Math.min(
+            this.maxTokens,
+            maxOutputTokens ?? this.maxTokens,
+          ),
+          stream: Boolean(onDelta),
+          ...(onDelta ? {stream_options: {include_usage: true}} : {}),
         }),
         signal: requestSignal,
       });
@@ -91,6 +113,12 @@ export class OpenAiCompatibleProvider implements AiProvider {
 
       await delay(1000 * attempt, undefined, {signal: requestSignal});
     }
+
+    if (
+      onDelta &&
+      response.headers.get('content-type')?.includes('text/event-stream')
+    )
+      return readChatStream(response, onDelta, requestSignal);
 
     const {choices, usage} = completionSchema.parse(await response.json());
     const message = choices[0].message;

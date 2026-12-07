@@ -2,7 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { WorkspaceService } from '../workspace/workspace.service';
-import { Run, RunEvent, RunPage, RunResult } from './execution.models';
+import { Run, RunEvent, RunPage, RunResult, WorkerAvailability } from './execution.models';
 
 declare const API_BASE_URL: string;
 
@@ -25,6 +25,15 @@ export class ExecutionService {
     if (before) params = params.set('before', before);
 
     return firstValueFrom(this.http.get<RunPage>(this.base, { params, withCredentials: true }));
+  }
+
+  availability(workspaceId: string) {
+    return firstValueFrom(
+      this.http.get<WorkerAvailability>(`${this.base}/availability`, {
+        params: { workspaceId },
+        withCredentials: true,
+      }),
+    );
   }
 
   get(id: string) {
@@ -65,6 +74,7 @@ export class ExecutionService {
       'agent.metrics',
       'agent.summary',
       'agent.activity',
+      'agent.knowledge_verification',
       'agent.tool_called',
       'agent.tool_completed',
       'agent.tool_failed',
@@ -74,13 +84,16 @@ export class ExecutionService {
       'run.cancelled',
       'run.cancel_requested',
     ];
+
     const connect = () => {
       source = new EventSource(`${this.base}/${id}/activity?after=${cursor}`, {
         withCredentials: true,
       });
       const receive = (message: MessageEvent<string>) => {
         const event = JSON.parse(message.data) as RunEvent;
+
         cursor = Number(event.sequence);
+
         onEvent(event);
 
         if (['run.completed', 'run.failed', 'run.cancelled'].includes(event.type)) {
@@ -94,6 +107,7 @@ export class ExecutionService {
       source.onopen = () => onConnection(true);
       source.onerror = () => {
         source.close();
+
         onConnection(false);
 
         if (!stopped) timer = setTimeout(connect, 2000);
@@ -104,7 +118,9 @@ export class ExecutionService {
 
     return () => {
       stopped = true;
+
       clearTimeout(timer);
+
       source.close();
     };
   }

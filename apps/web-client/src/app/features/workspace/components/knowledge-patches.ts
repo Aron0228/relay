@@ -32,6 +32,7 @@ interface Patch {
   previous?: { content: string };
   latestVerification?: Verification;
 }
+
 interface PatchDetail {
   patch: Patch;
   latestVerification?: Verification;
@@ -57,11 +58,15 @@ interface PatchDetail {
     KnowledgeVerificationCard,
   ],
   template: `
-    <app-content-stack>
+    <app-content-stack [gap]="mobile() ? 10 : 24" [class.mobile-patches]="mobile()">
       <app-section-heading
         [level]="3"
         title="Knowledge patches"
-        description="Proposed changes await observations from another run in the target environment. Preview proposals appear under the repository’s default environment."
+        [description]="
+          mobile()
+            ? ''
+            : 'Proposed changes await observations from another run in the target environment. Preview proposals appear under the repository’s default environment.'
+        "
         ><button appButton (click)="load()" [disabled]="busy()">
           Refresh
         </button></app-section-heading
@@ -98,12 +103,14 @@ interface PatchDetail {
       }
       @for (patch of patches(); track patch.id + '-' + generation) {
         <app-disclosure
+          [compact]="mobile()"
           [title]="patch.proposal.title"
           [subtitle]="
+            (mobile() ? 'Proposal · ' : '') +
             patch.operation +
-            ' · ' +
+            (mobile() ? ' · Status: ' : ' · ') +
             patch.status +
-            ' · ' +
+            (mobile() ? ' · Latest check: ' : ' · ') +
             (patch.latestVerification?.result || 'Not yet checked')
           "
           (opened)="opened($event, patch.id)"
@@ -166,8 +173,14 @@ interface PatchDetail {
           }
         </app-disclosure>
       } @empty {
-        @if (!busy()) {
-          <p>No patches match these filters.</p>
+        @if (!busy() && !error()) {
+          <p>
+            {{
+              mobile() && !status && !result && offset === 0
+                ? 'No patches or checks recorded for this environment.'
+                : 'No patches match these filters.'
+            }}
+          </p>
         }
       }
       @if (patches().length || offset > 0) {
@@ -181,19 +194,23 @@ interface PatchDetail {
     </app-content-stack>
   `,
   styles:
-    'p, h4 { margin: 0; } p { line-height: 1.6; } h4 { font-size: 15px; } .scope { color: var(--color-muted); overflow-wrap: anywhere; }',
+    'p, h4 { margin: 0; } p { line-height: 1.6; } h4 { font-size: 15px; } .scope { color: var(--color-muted); overflow-wrap: anywhere; } .mobile-patches app-filter-bar { gap: 8px; } .mobile-patches app-field { min-width: min(125px, 100%); font-size: .75rem; } .mobile-patches select { min-height: 44px; } .mobile-patches button { min-height: 44px; }',
 })
 export class KnowledgePatches {
+  readonly mobile = input(false);
   readonly workspaceId = input.required<string>();
   readonly environmentId = input.required<string>();
   readonly environments = input.required<Environment[]>();
   readonly admin = input(false);
+
   private readonly api = inject(WorkspaceService);
+
   protected readonly patches = signal<Patch[]>([]);
   protected readonly details = signal<Record<string, PatchDetail>>({});
   protected readonly evidence = signal<Record<string, Evidence[]>>({});
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+
   protected status = '';
   protected result = '';
   protected offset = 0;
@@ -204,6 +221,7 @@ export class KnowledgePatches {
     effect(() => {
       this.workspaceId();
       this.environmentId();
+
       void this.load();
     });
   }
@@ -214,24 +232,30 @@ export class KnowledgePatches {
       'Previous environment'
     );
   }
+
   private path() {
     return `/workspaces/${this.workspaceId()}/environments/${this.environmentId()}/knowledge-patches`;
   }
 
   protected async load(reset = true) {
     const generation = ++this.generation;
+
     if (reset) this.offset = 0;
+
     this.busy.set(true);
     this.error.set('');
     this.details.set({});
     this.evidence.set({});
     this.historyOffsets = {};
+
     const query = new URLSearchParams({ offset: String(this.offset) });
+
     if (this.status) query.set('status', this.status);
     if (this.result) query.set('result', this.result);
 
     try {
       const patches = await this.api.request<Patch[]>('GET', `${this.path()}?${query}`);
+
       if (generation === this.generation) this.patches.set(patches);
     } catch {
       if (generation === this.generation) this.error.set('Could not load knowledge patches.');
@@ -242,6 +266,7 @@ export class KnowledgePatches {
 
   protected page(direction: number) {
     this.offset += direction * 50;
+
     void this.load(false);
   }
   protected opened(open: boolean, id: string) {
@@ -249,16 +274,19 @@ export class KnowledgePatches {
   }
   protected history(id: string, direction: number) {
     this.historyOffsets[id] = (this.historyOffsets[id] || 0) + direction * 50;
+
     void this.loadDetail(id);
   }
 
   private async loadDetail(id: string) {
     const generation = this.generation;
+
     try {
       const detail = await this.api.request<PatchDetail>(
         'GET',
         `${this.path()}/${id}?offset=${this.historyOffsets[id] || 0}`,
       );
+
       if (generation === this.generation)
         this.details.update((items) => ({ ...items, [id]: detail }));
     } catch {
@@ -268,11 +296,13 @@ export class KnowledgePatches {
 
   protected async showEvidence(patchId: string, id: string) {
     const generation = this.generation;
+
     try {
       const data = await this.api.request<{ sources: Evidence[] }>(
         'GET',
         `${this.path()}/${patchId}/verifications/${id}`,
       );
+
       if (generation === this.generation)
         this.evidence.update((items) => ({ ...items, [id]: data.sources }));
     } catch {
@@ -283,11 +313,14 @@ export class KnowledgePatches {
 
   protected async decide(id: string, accept: boolean) {
     this.busy.set(true);
+
     try {
       const response = await this.api.request<{ status: string }>('PATCH', `${this.path()}/${id}`, {
         accept,
       });
+
       await this.load(false);
+
       if (response.status === 'conflict')
         this.error.set('The knowledge changed since this proposal. A new proposal is needed.');
     } catch {

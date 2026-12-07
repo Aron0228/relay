@@ -10,6 +10,8 @@ export interface IssueStep {
 
 export interface Investigation {
   id: string;
+  targetUrl?: string | null;
+  headSha?: string | null;
   status: string;
   outcome: string | null;
   cancelRequested: boolean;
@@ -38,7 +40,12 @@ export interface IssueItem {
   taskId: string;
 }
 
-export type IssueRun = Run & { stage: string; attempt: number; result: RunResult['result'] | null };
+export type IssueRun = Omit<Run, 'stage' | 'attempt'> & {
+  stage?: string | null;
+  attempt?: number | null;
+  result: RunResult['result'] | null;
+};
+
 export interface IssueRunGroup {
   investigation: Investigation;
   runs: IssueRun[];

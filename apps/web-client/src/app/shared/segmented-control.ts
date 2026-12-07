@@ -72,10 +72,13 @@ export class SegmentedControl {
     else return;
 
     event.preventDefault();
+
     this.changed.emit(this.items()[next].id);
+
     const buttons = (
       event.currentTarget as HTMLElement
     ).parentElement!.querySelectorAll<HTMLButtonElement>('button');
+
     buttons[next].focus();
   }
 }

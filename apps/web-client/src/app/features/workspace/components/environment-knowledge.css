@@ -1,0 +1,248 @@
+.environment-control app-field {
+  gap: 4px;
+  min-width: 0;
+  font-size: 0.75rem;
+}
+
+.environment-control select {
+  min-height: 44px;
+  font-size: 0.875rem;
+  background: var(--color-surface);
+}
+
+.context {
+  font-size: 0.75rem;
+}
+
+.knowledge-views {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid var(--color-border);
+}
+
+.knowledge-views button {
+  min-height: 44px;
+  padding: 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.knowledge-views button[aria-pressed='true'] {
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
+}
+
+.search-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding-inline-start: 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-muted);
+  border-radius: 8px;
+}
+
+.search-field:focus-within {
+  border-color: var(--color-focus);
+}
+
+.search-field svg {
+  flex: none;
+}
+
+.search-field input {
+  min-height: 44px;
+  outline: 0;
+  border: 0;
+  padding: 6px 6px 6px 0;
+  background: transparent;
+  font-size: 1rem;
+}
+
+.toolbar-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-muted);
+  padding: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.toolbar-icon.active {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.observation {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-content);
+  color: var(--color-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.observation:hover,
+.toolbar-icon:hover {
+  background: var(--color-surface);
+}
+
+.observation-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 5px;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.observation strong {
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+.observation svg {
+  flex: none;
+  color: var(--color-muted);
+}
+
+.observation .type-icon {
+  color: var(--color-primary);
+}
+
+.observation .preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  color: var(--color-muted);
+  line-height: 1.45;
+}
+
+.observation-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.observation-labels span {
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  padding: 2px 6px;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+
+.observation-labels .verified {
+  color: var(--color-success);
+}
+
+dialog {
+  color: var(--color-text);
+  background: var(--color-background);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+
+.filter-sheet {
+  width: 100%;
+  max-width: 100%;
+  max-height: 80dvh;
+  margin: auto 0 0;
+  border: 1px solid var(--color-border);
+  border-radius: 12px 12px 0 0;
+  padding: 16px 16px max(16px, env(safe-area-inset-bottom));
+}
+
+.filter-sheet form,
+.detail-body,
+.detail-content {
+  display: grid;
+  gap: 12px;
+}
+
+.filter-sheet h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.filter-sheet label {
+  font-size: 0.875rem;
+}
+
+.filter-sheet select {
+  min-height: 44px;
+  background: var(--color-surface);
+}
+
+.observation-detail {
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: 100%;
+  max-height: 100%;
+  border: 0;
+  overscroll-behavior: contain;
+}
+
+.observation-detail header {
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: env(safe-area-inset-top) 8px 0;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-background);
+  font-weight: 600;
+}
+
+.detail-body {
+  padding: 16px max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  overflow-wrap: anywhere;
+}
+
+.detail-body h2 {
+  margin: 0;
+  font-size: 1.35rem;
+}
+
+.record-content:not(.detail-content) {
+  display: contents;
+}

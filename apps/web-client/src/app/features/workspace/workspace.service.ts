@@ -26,6 +26,7 @@ export interface Environment {
 export interface WorkspaceMember {
   userId: string;
   username: string;
+  avatarUrl?: string | null;
   role: 'admin' | 'member';
   isOwner?: boolean;
 }
@@ -39,8 +40,11 @@ export interface WorkspaceInvitation {
 export class WorkspaceService {
   private readonly http = inject(HttpClient);
   private readonly sessions = inject(SessionService);
+
   private loading?: Promise<void>;
+
   private readonly router = inject(Router);
+
   readonly items = signal<Workspace[]>([]);
   readonly active = signal<Workspace | null>(null);
   readonly ready = signal(false);
@@ -94,7 +98,9 @@ export class WorkspaceService {
 
       this.items.set(items);
       this.active.set(active);
+
       this.remember(active?.id ?? null);
+
       this.ready.set(true);
     } catch {
       this.error.set('Could not load workspaces. Please try again.');
@@ -107,11 +113,13 @@ export class WorkspaceService {
     if (!workspace) return;
 
     this.active.set(workspace);
+
     this.remember(id);
   }
 
   async select(id: string) {
     this.activate(id);
+
     await this.router.navigateByUrl('/overview');
   }
 
@@ -139,7 +147,9 @@ export class WorkspaceService {
 
   async selectAfterRemoval() {
     this.active.set(null);
+
     this.remember(null);
+
     await this.refresh();
     await this.router.navigateByUrl('/workspaces');
   }

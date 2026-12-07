@@ -103,6 +103,7 @@ export class WorkspaceList implements OnInit {
 
     try {
       await this.workspaces.refresh();
+
       this.invitations.set(
         await this.workspaces.request<WorkspaceInvitation[]>('GET', '/workspace-invitations'),
       );
@@ -116,6 +117,7 @@ export class WorkspaceList implements OnInit {
 
     try {
       await this.workspaces.request('POST', `/workspace-invitations/${id}/response`, { accept });
+
       await this.load();
     } catch {
       this.error.set('Could not update this invitation. Please try again.');

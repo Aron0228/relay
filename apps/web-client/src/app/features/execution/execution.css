@@ -1,11 +1,9 @@
 :host {
   display: block;
-  margin-top: 24px;
 }
 
 .toolbar,
-.section-heading,
-.detail-heading {
+.section-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -171,67 +169,13 @@ p {
   margin-bottom: 14px;
 }
 
-.detail-heading h2 {
-  margin: 10px 0;
-}
-
-.detail-heading .title {
-  max-width: 650px;
-}
-
-.detail-heading .title p {
-  margin: 6px 0;
-  font-size: 14px;
-}
-
-.detail-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(300px, 1fr);
-  align-items: start;
-  gap: 20px;
-}
-
-.activity {
-  max-height: 650px;
-  overflow: auto;
-}
-
-.activity-heading {
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--color-border);
-  display: flex;
-  justify-content: space-between;
-}
-
-.verdict {
-  margin-top: 22px;
-  padding: 20px;
-}
-
-.verdict h3 {
-  text-transform: capitalize;
-  color: var(--color-primary-hover);
-  font-size: 16px;
-}
-
-.verdict p {
-  font-size: 14px;
-}
-
 .load-more {
   margin: 18px auto;
   display: flex;
 }
 
-@media (max-width: 1000px) {
-  .detail-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
 @media (max-width: 600px) {
-  .toolbar,
-  .detail-heading {
+  .toolbar {
     align-items: stretch;
     flex-direction: column;
   }
@@ -241,10 +185,6 @@ p {
   }
 }
 
-.run-metrics {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 24px;
+app-run-metrics {
   margin-bottom: 24px;
 }

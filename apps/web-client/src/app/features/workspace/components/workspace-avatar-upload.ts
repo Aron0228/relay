@@ -126,6 +126,7 @@ export class WorkspaceAvatarUpload implements OnDestroy {
   readonly name = input('');
   readonly url = input<string | null>();
   readonly selected = output<File | null>();
+
   protected readonly preview = signal('');
   protected readonly error = signal('');
   protected readonly imageIcon = LucideImagePlus;
@@ -134,6 +135,7 @@ export class WorkspaceAvatarUpload implements OnDestroy {
   protected choose(event: Event) {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
+
     input.value = '';
 
     if (!file) return;
@@ -143,16 +145,19 @@ export class WorkspaceAvatarUpload implements OnDestroy {
       file.size > 5 * 1024 * 1024
     ) {
       this.error.set('Choose a PNG, JPEG or WebP image smaller than 5 MB.');
+
       return;
     }
 
     this.reset();
+
     this.preview.set(URL.createObjectURL(file));
     this.selected.emit(file);
   }
 
   protected reset() {
     if (this.preview()) URL.revokeObjectURL(this.preview());
+
     this.preview.set('');
     this.error.set('');
     this.selected.emit(null);

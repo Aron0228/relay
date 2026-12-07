@@ -4,7 +4,7 @@ export const routes: Routes = [
   {
     path: ':id',
     title: 'Runs · Relay',
-    data: { pageTitle: 'Runs', liveView: false },
+    data: { pageTitle: 'Runs', inspector: true, liveView: false },
     loadComponent: () => import('../execution/run-detail').then((module) => module.RunDetail),
   },
   {

@@ -8,9 +8,11 @@ class MarkdownContent extends StatelessWidget {
     super.key,
     required this.content,
     required this.baseUrl,
+    this.allowImages = true,
   });
   final String content;
   final String baseUrl;
+  final bool allowImages;
 
   @override
   Widget build(BuildContext context) {
@@ -46,6 +48,7 @@ class MarkdownContent extends StatelessWidget {
         }
       },
       imageBuilder: (uri, title, alt) {
+        if (!allowImages) return Text(alt ?? '');
         final resolved = base.resolveUri(uri);
         if (!['https', 'http'].contains(resolved.scheme)) {
           return Text(alt ?? '');

@@ -10,11 +10,12 @@ import {
   vi,
 } from 'vitest';
 import {createRequire} from 'node:module';
-import type {WorkerCapacityService} from '../../../services';
+import type {SessionService, WorkerCapacityService} from '../../../services';
 import type {
   EnvironmentRepository,
   RunRepository,
   UserRepository,
+  WorkspaceMemberRepository,
   WorkspaceRepository,
 } from '../../../repositories';
 import {setupApplication} from '../../acceptance/test-helper';
@@ -25,6 +26,7 @@ const compiled = createRequire(__filename)(
 
 describe('Distributed worker capacity (integration)', () => {
   let app: Awaited<ReturnType<typeof setupApplication>>['app'];
+  let client: Awaited<ReturnType<typeof setupApplication>>['client'];
   let runs: RunRepository;
   let users: UserRepository;
   let workspaces: WorkspaceRepository;
@@ -45,7 +47,7 @@ describe('Distributed worker capacity (integration)', () => {
     vi.stubEnv('WORKER_GLOBAL_LIMIT', '2');
     vi.stubEnv('WORKER_WORKSPACE_LIMIT', '1');
     vi.stubEnv('WORKER_WORKSPACE_LIMITS', '{}');
-    ({app} = await setupApplication());
+    ({app, client} = await setupApplication());
     runs = await app.get('repositories.RunRepository');
     environments = await app.get('repositories.EnvironmentRepository');
     users = await app.get('repositories.UserRepository');
@@ -98,6 +100,57 @@ describe('Distributed worker capacity (integration)', () => {
 
     return run.id;
   }
+
+  it('exposes capacity only to members and reports when the queue has no consumers', async () => {
+    const members = await app.get<WorkspaceMemberRepository>(
+      'repositories.WorkspaceMemberRepository',
+    );
+    await members.create({workspaceId: candy, userId: finn, role: 'admin'});
+    const sessions = await app.get<SessionService>('services.SessionService');
+    const {token} = await sessions.create(await users.findById(finn));
+    const path = '/api/runs/availability';
+    const authorization = `Bearer ${token}`;
+
+    await client.get(path).query({workspaceId: candy}).expect(401);
+    await client.get(path).query({workspaceId: ice})
+      .set('Authorization', authorization).expect(404);
+    await client.get(path).query({workspaceId: candy})
+      .set('Authorization', authorization)
+      .expect('Cache-Control', 'no-store')
+      .expect(200, {
+        slotLimit: 1,
+        occupiedSlots: 0,
+        admissionSlots: 1,
+        queuedRuns: 0,
+        state: 'no-consumers',
+      });
+  });
+
+  it('reports idle, occupied and shared admission capacity using scheduler reservations', async () => {
+    expect(await capacity.snapshot(queue, candy)).toEqual({
+      slotLimit: 1, occupiedSlots: 0, admissionSlots: 1, queuedRuns: 0,
+    });
+    const iceRun = await enqueue(ice);
+    const sharedRun = await enqueue();
+    const iceToken = (await capacity.claim(queue, iceRun))!;
+    const sharedToken = (await capacity.claim(queue, sharedRun))!;
+    const candyRun = await enqueue(candy);
+
+    expect(await capacity.snapshot(queue, candy)).toEqual({
+      slotLimit: 1, occupiedSlots: 0, admissionSlots: 0, queuedRuns: 1,
+    });
+    await capacity.release(iceRun, iceToken);
+    const candyToken = (await capacity.claim(queue, candyRun))!;
+    expect(await capacity.snapshot(queue, candy)).toEqual({
+      slotLimit: 1, occupiedSlots: 1, admissionSlots: 0, queuedRuns: 0,
+    });
+
+    await capacity.release(sharedRun, sharedToken);
+    await capacity.release(candyRun, candyToken);
+    expect(await capacity.snapshot(queue, candy)).toEqual({
+      slotLimit: 1, occupiedSlots: 0, admissionSlots: 1, queuedRuns: 0,
+    });
+  });
 
   it('skips a full workspace while preserving its FIFO order', async () => {
     const first = await enqueue(candy);

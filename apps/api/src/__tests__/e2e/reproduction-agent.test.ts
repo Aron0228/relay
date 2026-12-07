@@ -175,7 +175,6 @@ describe('Issue-context browser reproduction (e2e)', {timeout: 30000}, () => {
     );
     vi.stubEnv('AI_MODEL', 'bmo-reproduction');
     vi.stubEnv('AI_REQUEST_MAX_ATTEMPTS', '3');
-    vi.stubEnv('AI_ALLOWED_ORIGINS', siteUrl);
     vi.stubEnv('AI_MAX_TURNS', '4');
     vi.stubEnv('AI_RUN_TIMEOUT_SECONDS', '30');
     ({app} = await setupApplication());

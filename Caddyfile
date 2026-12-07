@@ -1,0 +1,19 @@
+{
+	admin off
+	persist_config off
+	auto_https off
+}
+
+:{$PORT:8080} {
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy {$API_PROXY_TARGET:http://127.0.0.1:3000}
+	}
+
+	handle {
+		root * apps/web-client/dist/relay/browser
+		encode zstd gzip
+		try_files {path} /index.html
+		file_server
+	}
+}

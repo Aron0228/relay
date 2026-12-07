@@ -7,6 +7,7 @@ import 'package:relay/features/workspace/workspace_api.dart';
 import 'package:relay/features/workspace/workspace_selection.dart';
 import 'package:relay/features/workspace/workspace_settings.dart';
 import 'package:relay/session_service.dart';
+import 'package:relay/theme.dart';
 
 void main() {
   testWidgets('accepts an email invitation and refreshes membership', (
@@ -147,6 +148,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          theme: RelayTokens.theme,
           home: Scaffold(
             body: SingleChildScrollView(
               child: WorkspaceSettings(
@@ -183,6 +185,104 @@ void main() {
       expect(find.text('Base URL'), findsOneWidget);
       await tester.tap(find.byTooltip('Close panel'));
       await tester.pumpAndSettle();
+      sessions.close();
+    },
+  );
+
+  testWidgets(
+    'phone settings open individual pages and hide management actions from members',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final sessions = SessionService()..userId = 'finn';
+      final api = WorkspaceApi(
+        sessions,
+        client: MockClient((request) async {
+          final rows = request.url.path.endsWith('/members')
+              ? [
+                  {
+                    'userId': 'jake',
+                    'username': 'Jake',
+                    'role': 'member',
+                    'avatarUrl': 'https://avatars.githubusercontent.com/u/123',
+                  },
+                  {'userId': 'finn', 'username': 'Finn', 'role': 'admin'},
+                  {'userId': 'bmo', 'username': 'BMO', 'role': 'member'},
+                ]
+              : request.url.path.endsWith('/environments')
+              ? [
+                  {
+                    'id': 'shop',
+                    'name': 'Candy Shop',
+                    'baseUrl': 'https://shop.example/',
+                  },
+                ]
+              : [];
+          return http.Response(jsonEncode(rows), 200);
+        }),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: RelayTokens.theme,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: WorkspaceSettings(
+                sessions: sessions,
+                profileAvatarUrl: 'https://avatars.githubusercontent.com/u/456',
+                workspace: const {
+                  'id': 'candy',
+                  'name': 'Candy Kingdom',
+                  'role': 'member',
+                },
+                mobile: true,
+                api: api,
+                onChanged: () async {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(TabBar), findsNothing);
+      for (final section in [
+        'General',
+        'Members',
+        'Environments',
+        'GitHub',
+        'Knowledge',
+        'Testing',
+      ]) {
+        expect(find.text(section), findsOneWidget);
+      }
+      await tester.tap(find.text('Members'));
+      await tester.pumpAndSettle();
+      expect(find.text('Members'), findsOneWidget);
+      expect(find.text('Jake'), findsOneWidget);
+      final avatars = tester.widgetList<CircleAvatar>(
+        find.byType(CircleAvatar),
+      );
+      final image = avatars.first.foregroundImage as NetworkImage;
+      expect(image.url, 'https://avatars.githubusercontent.com/u/123');
+      expect(image.headers, isNull);
+      expect(
+        (avatars.elementAt(1).foregroundImage as NetworkImage).url,
+        'https://avatars.githubusercontent.com/u/456',
+      );
+      expect(avatars.last.foregroundImage, isNull);
+      expect(find.text('B'), findsOneWidget);
+      expect(find.text('Invite member'), findsNothing);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('Candy Kingdom'), findsOneWidget);
+      await tester.tap(find.text('Environments'));
+      await tester.pumpAndSettle();
+      expect(find.text('Environments'), findsOneWidget);
+      expect(find.text('Candy Shop'), findsOneWidget);
+      expect(find.text('New environment'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
       sessions.close();
     },
   );

@@ -14,6 +14,7 @@ export const AGENT_STOP_REASON = {
   TurnLimit: 'turn_limit',
   ToolLimit: 'tool_limit',
   ContextLimit: 'context_limit',
+  TokenLimit: 'token_limit',
   Cancelled: 'cancelled',
   Timeout: 'timeout',
   ProviderError: 'provider_error',
@@ -26,6 +27,13 @@ export type AgentStopReason =
 export interface AgentInput {
   prompt: string;
   targetUrl: string;
+  generalTesting?: {path: string; title: string};
+  budget?: {
+    maxTurns: number;
+    maxToolCalls: number;
+    timeoutMs: number;
+    maxTokens: number;
+  };
   reproduction?: ReproductionInput;
   verification?: VerificationInput;
   fixVerification?: FixVerificationInput;
@@ -125,6 +133,7 @@ export interface TokenUsage {
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string | null;
+  images?: {url: string; detail: 'high' | 'low'}[];
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   usage?: {inputTokens: number; outputTokens: number; totalTokens: number};
@@ -146,6 +155,8 @@ export interface AiProvider {
     tools: AgentTool[],
     signal: AbortSignal,
     requiredTool?: string,
+    maxOutputTokens?: number,
+    onDelta?: (message: ChatMessage) => Promise<void>,
   ): Promise<ChatMessage>;
 }
 

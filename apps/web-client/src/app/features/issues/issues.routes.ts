@@ -4,7 +4,7 @@ export const routes: Routes = [
   {
     path: ':id',
     title: 'Issue · Relay',
-    data: { pageTitle: 'Issues' },
+    data: { inspector: true, pageTitle: 'Issues' },
     loadComponent: () => import('./issue-detail').then((module) => module.IssueDetailPage),
   },
   {

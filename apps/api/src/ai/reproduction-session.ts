@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {PlaywrightInterface} from '../workers/playwright.interface';
 import {BROWSER_TOOLS, BrowserToolOutput, BrowserTools} from './browser-tools';
-import {allowedOrigins, positiveInteger} from './config';
+import {positiveInteger} from './config';
 import {
   AgentConclusion,
   AgentEvent,
@@ -133,10 +133,15 @@ export class ReproductionSession {
     private input: ReproductionInput | undefined,
     browser: PlaywrightInterface,
     private emit: AgentEvent,
+    targetOrigin: string,
     private verification?: VerificationInput,
     private fixVerification?: FixVerificationInput,
   ) {
-    this.browserTools = new BrowserTools(browser, allowedOrigins());
+    this.browserTools = new BrowserTools(browser, [targetOrigin]);
+  }
+
+  canScreenshot(): boolean {
+    return this.browserTools.canScreenshot();
   }
 
   context() {
@@ -159,11 +164,18 @@ export class ReproductionSession {
   observation(
     value: string,
     tool = 'initialObservation',
+    id?: string,
+    screenshotFile?: string,
   ): {sourceEventId: string; observation: string} {
-    const sourceEventId = randomUUID();
+    const sourceEventId = id ?? randomUUID();
     const observation = value.slice(0, this.maxObservation);
     this.evidence.add(sourceEventId);
-    this.emit('agent.evidence', {sourceEventId, tool, observation});
+    this.emit('agent.evidence', {
+      sourceEventId,
+      tool,
+      observation,
+      ...(screenshotFile ? {screenshotFile} : {}),
+    });
 
     return {sourceEventId, observation};
   }
@@ -176,7 +188,12 @@ export class ReproductionSession {
     const value = await this.browserTools.execute(name, args);
 
     if (value.observation !== undefined) {
-      const observed = this.observation(value.observation, name);
+      const observed = this.observation(
+        value.observation,
+        name,
+        value.sourceEventId,
+        value.screenshot?.file,
+      );
       const description = describeBrowserAction(name, JSON.parse(args));
       if (description)
         this.actions.push({
@@ -184,7 +201,7 @@ export class ReproductionSession {
           sourceEventId: observed.sourceEventId,
           kind: name.replace(/^browser/, '').toLowerCase(),
         });
-      return observed;
+      return {...observed, screenshot: value.screenshot};
     }
 
     return value;

@@ -73,5 +73,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Use the microphone to dictate Assistant messages.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Convert your speech into an editable Assistant message.</string>
 </dict>
 </plist>

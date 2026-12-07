@@ -14,9 +14,10 @@ abstract final class RelayTokens {
   static const border = Color(0xff303238);
   static const text = Color(0xfff5f5f6);
   static const muted = Color(0xffa5a7ae);
-  static const logo = Color(0xff777a80);
   static const buttonText = Color(0xff17181b);
   static const focus = primary;
+  static const success = Color(0xff8fd5b1);
+  static const warning = Color(0xffe6c084);
   static const error = Color(0xffffb4ab);
   static const small = 12.0;
   static const medium = 24.0;
@@ -45,7 +46,7 @@ abstract final class RelayTokens {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size(double.infinity, 52),
+        minimumSize: const Size(0, 52),
         padding: const EdgeInsets.symmetric(horizontal: medium, vertical: 14),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radius),

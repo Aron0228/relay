@@ -15,12 +15,11 @@ main {
   text-align: center;
 }
 
-.logo-placeholder {
-  width: 80px;
-  height: 80px;
+.app-logo {
+  display: block;
   margin: 0 auto var(--space-medium);
   border-radius: var(--radius-small);
-  background: var(--color-logo);
+  background: var(--color-surface);
 }
 
 .eyebrow {

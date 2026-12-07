@@ -9,6 +9,7 @@ const workspaceGuard: CanActivateFn = async (route) => {
   const router = inject(Router);
 
   await workspaces.ensureLoaded();
+
   const requestedWorkspace = route.queryParamMap.get('workspaceId');
 
   if (requestedWorkspace && workspaces.items().some((item) => item.id === requestedWorkspace)) {
@@ -60,6 +61,13 @@ export const routes: Routes = [
       {
         path: 'workers',
         loadChildren: () => import('../workers/workers.routes').then((module) => module.routes),
+      },
+      {
+        path: 'general-tests',
+        title: 'General tests · Relay',
+        data: { pageTitle: 'General tests' },
+        loadComponent: () =>
+          import('../general-testing/general-testing').then((module) => module.GeneralTestingPage),
       },
       {
         path: 'runs',

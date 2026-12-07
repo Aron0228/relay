@@ -4,7 +4,7 @@ import {IsolationLevel, repository} from '@loopback/repository';
 import {HttpErrors} from '@loopback/rest';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import {approvedUrl, allowedOrigins, positiveInteger} from '../ai/config';
+import {normalizeTargetUrl, positiveInteger} from '../ai/config';
 import {environmentTarget} from '../ai/environment-target';
 import {
   collectPrContext,
@@ -175,13 +175,12 @@ export class PrVerificationService {
 
     let targetUrl: string;
     try {
-      targetUrl = approvedUrl(
+      targetUrl = normalizeTargetUrl(
         payload.comment.body.trim().split(/\s+/)[2],
-        allowedOrigins(),
       );
     } catch {
       throw new HttpErrors.UnprocessableEntity(
-        'The command must contain an approved environment URL',
+        'The command must contain a valid HTTP(S) environment URL',
       );
     }
     const environments = await this.environments.find({
@@ -600,7 +599,7 @@ export class PrVerificationService {
         sources.push({
           id: `issue-${number}`,
           kind: 'issue',
-          url: task.sourceCommentUrl,
+          url: task.sourceCommentUrl!,
           content:
             'Linked issue could not be read. Treat its requirements as unknown.',
           truncated: true,

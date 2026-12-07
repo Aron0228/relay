@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'mobile_settings_layout.dart';
 import '../../session_service.dart';
 import '../../widgets/app_layout.dart';
 import '../../widgets/app_choice_field.dart';
@@ -13,6 +14,7 @@ import 'workspace_api.dart';
 class KnowledgePatches extends StatefulWidget {
   const KnowledgePatches({
     super.key,
+    this.mobile = false,
     required this.sessions,
     required this.workspaceId,
     required this.environmentId,
@@ -23,7 +25,7 @@ class KnowledgePatches extends StatefulWidget {
   final String workspaceId;
   final String environmentId;
   final List<Map<String, dynamic>> environments;
-  final bool admin;
+  final bool admin, mobile;
 
   @override
   State<KnowledgePatches> createState() => _KnowledgePatchesState();
@@ -215,11 +217,13 @@ class _KnowledgePatchesState extends State<KnowledgePatches> {
 
   @override
   Widget build(BuildContext context) => AppStack(
+    gap: widget.mobile ? 10 : AppSpacing.section,
     children: [
       AppSectionHeading(
         title: 'Knowledge patches',
-        description:
-            'Proposed changes await observations from another run in the target environment. Preview proposals appear under the repository’s default environment.',
+        description: widget.mobile
+            ? null
+            : 'Proposed changes await observations from another run in the target environment. Preview proposals appear under the repository’s default environment.',
         actions: OutlinedButton(
           onPressed: _busy ? null : _load,
           child: const Text('Refresh'),
@@ -263,16 +267,30 @@ class _KnowledgePatchesState extends State<KnowledgePatches> {
       if (_error != null) Text(_error!),
       for (final patch in _patches)
         AppDisclosure(
+          compact: widget.mobile,
           key: ValueKey('${patch['id']}-$_generation'),
           title: patch['proposal']['title'] as String,
-          subtitle:
-              '${patch['operation']} · ${patch['status']} · ${patch['latestVerification']?['result'] ?? 'Not yet checked'}',
+          subtitle: widget.mobile
+              ? "Proposal · ${patch['operation']} · ${patch['status']}\nLatest check: ${patch['latestVerification']?['result'] ?? 'Not yet checked'}"
+              : "${patch['operation']} · ${patch['status']} · ${patch['latestVerification']?['result'] ?? 'Not yet checked'}",
+
           onExpansionChanged: (expanded) {
             if (expanded && !_details.containsKey(patch['id'])) {
               _detail(patch['id'] as String);
             }
           },
           children: [
+            if (widget.mobile)
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  SettingsBadge('Status: ${patch['status']}'),
+                  SettingsBadge(
+                    'Latest check: ${patch['latestVerification']?['result'] ?? 'Not yet checked'}',
+                  ),
+                ],
+              ),
             SelectableText('${patch['scopeOrigin']}${patch['scopePath']}'),
             KnowledgeChangeCard(
               patch: patch,
@@ -316,8 +334,12 @@ class _KnowledgePatchesState extends State<KnowledgePatches> {
             _history(patch),
           ],
         ),
-      if (!_busy && _patches.isEmpty)
-        const Text('No patches match these filters.'),
+      if (!_busy && _error == null && _patches.isEmpty)
+        Text(
+          _status.isEmpty && _result.isEmpty && _offset == 0
+              ? 'No patches or checks recorded for this environment.'
+              : 'No patches match these filters.',
+        ),
       if (_patches.isNotEmpty || _offset > 0)
         AppPagination(
           hasPrevious: _offset > 0,

@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { Component, inject } from '@angular/core';
 import { Router, RouterOutlet, RouterLink } from '@angular/router';
 import { LucideDynamicIcon, LucideChevronLeft } from '@lucide/angular';
@@ -11,12 +12,12 @@ import { WorkspaceService } from './workspace.service';
   template: `
     <div class="frame">
       <header>
-        @if (creating || workspaces.active()) {
+        @if (creating || (workspaces.active() && !afterSignIn)) {
           <a class="back" [routerLink]="creating ? '/workspaces' : '/overview'"
             ><svg [lucideIcon]="backIcon" [size]="18" aria-hidden="true"></svg>Back</a
           >
         } @else {
-          <span class="brand">Relay</span>
+          <img src="relay-icon.svg" width="26" height="26" alt="Relay" />
         }
         <div class="account">
           <span>{{ sessions.profile()?.['name'] || 'GitHub account' }}</span
@@ -51,10 +52,6 @@ import { WorkspaceService } from './workspace.service';
       gap: 20px;
       min-height: 56px;
       padding: 8px 24px;
-    }
-    .brand {
-      font-size: 14px;
-      color: var(--color-muted);
     }
     .back {
       display: inline-flex;
@@ -108,18 +105,28 @@ import { WorkspaceService } from './workspace.service';
 export class WorkspaceHome {
   protected readonly sessions = inject(SessionService);
   protected readonly backIcon = LucideChevronLeft;
+
   protected get creating() {
     return this.router.url.startsWith('/workspaces/new');
   }
+
   protected readonly workspaces = inject(WorkspaceService);
+
   private readonly router = inject(Router);
+
+  protected readonly afterSignIn =
+    (inject(Location).getState() as { workspacePickerAfterSignIn?: boolean } | null)
+      ?.workspacePickerAfterSignIn === true;
+
   protected error = '';
 
   protected async logout() {
     try {
       await firstValueFrom(this.sessions.logout());
+
       this.sessions.clear();
       this.workspaces.clear();
+
       await this.router.navigateByUrl('/auth/login');
     } catch {
       this.error = 'Could not sign out. Please try again.';

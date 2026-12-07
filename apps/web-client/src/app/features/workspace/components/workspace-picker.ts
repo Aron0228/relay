@@ -183,8 +183,11 @@ import { WorkspaceAvatar } from './workspace-avatar';
 })
 export class WorkspacePicker {
   protected readonly workspaces = inject(WorkspaceService);
+
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
+
   readonly collapsed = input(false);
+
   protected readonly open = signal(false);
   protected readonly chevronDown = LucideChevronDown;
   protected readonly chevronUp = LucideChevronUp;
@@ -205,6 +208,7 @@ export class WorkspacePicker {
 
   protected choose(id: string) {
     this.open.set(false);
+
     void this.workspaces.select(id);
   }
 }
