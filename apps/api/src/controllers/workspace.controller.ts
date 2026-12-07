@@ -192,6 +192,15 @@ export class WorkspaceController {
     await this.workspaces.remove(id, user[securityId]);
   }
 
+  @authorizeIam(IAM_ACTION.WorkspaceManage, IAM_RESOURCE_TYPE.Workspace)
+  @del('/api/workspaces/{id}/knowledge')
+  async clearKnowledge(
+    @param.path.string('id', {schema: {format: 'uuid'}}) id: string,
+    @inject(SecurityBindings.USER) user: UserProfile,
+  ): Promise<void> {
+    await this.workspaces.clearKnowledge(id, user[securityId]);
+  }
+
   @authorizeIam(IAM_ACTION.WorkspaceRead, IAM_RESOURCE_TYPE.Workspace)
   @get('/api/workspaces/{id}/members')
   members(

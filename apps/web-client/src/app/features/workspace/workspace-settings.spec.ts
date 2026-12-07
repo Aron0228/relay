@@ -4,7 +4,49 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { WorkspaceService } from './workspace.service';
 import { WorkspaceManager } from './components/workspace-manager';
+import { EnvironmentKnowledge } from './components/environment-knowledge';
 import { SessionService } from '../auth/session.service';
+
+it('clears workspace knowledge only after an administrator confirms', async () => {
+  TestBed.configureTestingModule({
+    providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+  });
+  const workspaces = TestBed.inject(WorkspaceService);
+  workspaces.active.set({ id: 'candy', name: 'Candy Kingdom', role: 'member' });
+  const http = TestBed.inject(HttpTestingController);
+  const fixture = TestBed.createComponent(EnvironmentKnowledge);
+  fixture.componentRef.setInput('workspaceId', 'candy');
+  fixture.componentRef.setInput('environments', []);
+  fixture.detectChanges();
+
+  const section = fixture.nativeElement as HTMLElement;
+  expect(section.querySelector('.clear-knowledge button')).toBeNull();
+
+  workspaces.active.set({ id: 'candy', name: 'Candy Kingdom', role: 'admin' });
+  fixture.detectChanges();
+  const button = section.querySelector<HTMLButtonElement>('.clear-knowledge button')!;
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+
+  try {
+    button.click();
+    http.expectNone('/api/workspaces/candy/knowledge');
+
+    button.click();
+    const request = http.expectOne({ method: 'DELETE', url: '/api/workspaces/candy/knowledge' });
+    fixture.detectChanges();
+    expect(button.disabled).toBe(true);
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(section.querySelector('.clear-knowledge [role=status]')?.textContent).toContain(
+        'Workspace knowledge cleared.',
+      );
+    });
+    http.verify();
+  } finally {
+    confirm.mockRestore();
+  }
+});
 
 it('groups settings into accessible tabs and preserves a draft when switching', async () => {
   TestBed.configureTestingModule({

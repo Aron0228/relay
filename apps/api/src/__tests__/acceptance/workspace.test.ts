@@ -124,6 +124,102 @@ describe('Workspace access and lifecycle', () => {
       .expect(422);
   });
 
+  it('lets admins clear all workspace knowledge, including history for deleted environments', async () => {
+    const workspace = await create();
+    const other = await create();
+    await members.create({
+      workspaceId: workspace.id,
+      userId: jake.id,
+      role: 'member',
+    });
+    const runs = await app.get<RunRepository>('repositories.RunRepository');
+
+    async function seed(workspaceId: string) {
+      const environment = await service.saveEnvironment(workspaceId, finn.id, {
+        name: 'Preview',
+        baseUrl: 'https://example.com/',
+      });
+      const run = await runs.create({
+        id: randomUUID(),
+        userId: finn.id,
+        workspaceId,
+        environmentId: environment.id,
+        scriptName: 'agent',
+        viewTokenHash: 'a'.repeat(64),
+        status: 'completed',
+      });
+      await workspaces.execute(
+        `WITH fact AS (
+           INSERT INTO knowledge.environment_knowledge
+             (environment_id, scope_origin, type, title, content, confidence, source_run_id, source_event_ids)
+           VALUES ($1, 'https://example.com', 'workflow', 'Login', 'Use the login form', 1, $2, '[]')
+           RETURNING id
+         ), patch AS (
+           INSERT INTO knowledge.knowledge_patch
+             (environment_id, knowledge_id, source_run_id, request_id, operation, status, reason, source_event_ids, proposal)
+           SELECT $1, id, $2, gen_random_uuid(), 'create', 'accepted', 'Test', '[]', '{}' FROM fact
+           RETURNING id, knowledge_id
+         ), patch_snapshot AS (
+           INSERT INTO knowledge.run_patch (run_id, patch_id, snapshot)
+           SELECT $2, id, '{}' FROM patch
+         ), fact_snapshot AS (
+           INSERT INTO knowledge.run_knowledge (run_id, knowledge_id, version, snapshot)
+           SELECT $2, id, 1, '{}' FROM fact
+         )
+         INSERT INTO knowledge.knowledge_verification
+           (patch_id, knowledge_id, run_id, request_id, result, confidence, reason, source_event_ids, observed_urls)
+         SELECT id, knowledge_id, $2, gen_random_uuid(), 'confirmed', 1, 'Test', '[]', '[]' FROM patch`,
+        [environment.id, run.id],
+      );
+      await workspaces.execute(
+        `UPDATE knowledge.knowledge_patch p SET applied_verification_id = v.id
+         FROM knowledge.knowledge_verification v WHERE v.patch_id = p.id AND p.source_run_id = $1`,
+        [run.id],
+      );
+      return {environment, run};
+    }
+
+    const url = `/api/workspaces/${workspace.id}/knowledge`;
+    const admin = `Bearer ${finnToken}`;
+
+    try {
+      const target = await seed(workspace.id);
+      const retained = await seed(other.id);
+      await service.removeEnvironment(workspace.id, finn.id, target.environment.id);
+      await client.delete(url).expect(401);
+      await client
+        .delete(url)
+        .set('Authorization', `Bearer ${jakeToken}`)
+        .expect(403);
+      await client.delete(url).set('Authorization', admin).expect(204);
+      await client.delete(url).set('Authorization', admin).expect(204);
+
+      expect(
+        await workspaces.execute(
+          `SELECT
+           (SELECT count(*)::int FROM knowledge.environment_knowledge WHERE source_run_id = $1) AS facts,
+           (SELECT count(*)::int FROM knowledge.knowledge_patch WHERE source_run_id = $1) AS patches,
+           (SELECT count(*)::int FROM knowledge.knowledge_verification WHERE run_id = $1) AS verifications,
+           (SELECT count(*)::int FROM knowledge.run_patch WHERE run_id = $1) AS "patchSnapshots",
+           (SELECT count(*)::int FROM knowledge.run_knowledge WHERE run_id = $1) AS "factSnapshots"`,
+          [target.run.id],
+        ),
+      ).toEqual([
+        {facts: 0, patches: 0, verifications: 0, patchSnapshots: 0, factSnapshots: 0},
+      ]);
+      expect(await runs.exists(target.run.id)).toBe(true);
+      await client
+        .get(`/api/workspaces/${other.id}/environments/${retained.environment.id}/knowledge`)
+        .set('Authorization', admin)
+        .expect(200)
+        .expect(response => expect(response.body).toHaveLength(1));
+    } finally {
+      for (const workspaceId of [workspace.id, other.id]) {
+        await service.clearKnowledge(workspaceId, finn.id);
+      }
+    }
+  });
+
   it('matches invitations only against verified emails and consumes them once', async () => {
     const workspace = await create();
     const invitation = await service.invite(

@@ -26,6 +26,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { SelectField } from '../../../shared/select-field';
 import { WorkspaceService, Environment } from '../workspace.service';
+import { HttpErrorResponse } from '@angular/common/http';
 
 interface KnowledgeRecord {
   id: string;
@@ -276,6 +277,23 @@ interface KnowledgePatch {
           [mobile]="mobile()"
         />
       }
+      @if (workspaces.admin()) {
+        <div class="clear-knowledge">
+          <div>
+            <h3>Clear workspace knowledge</h3>
+            <p>Permanently delete facts, patches, and their history across all environments.</p>
+          </div>
+          <button appButton [disabled]="clearing()" (click)="clearKnowledge()">
+            {{ clearing() ? 'Clearing knowledge…' : 'Clear knowledge base' }}
+          </button>
+          @if (clearError()) {
+            <p role="alert">{{ clearError() }}</p>
+          }
+          @if (cleared()) {
+            <p role="status">Workspace knowledge cleared.</p>
+          }
+        </div>
+      }
     </app-content-stack>
     <ng-template #labels let-record>
       <span class="observation-labels">
@@ -433,6 +451,17 @@ interface KnowledgePatch {
     }
     .muted {
       color: var(--color-muted);
+    }
+    .clear-knowledge {
+      display: grid;
+      gap: 12px;
+      justify-items: start;
+      padding-top: 16px;
+      border-top: 1px solid var(--color-border);
+    }
+    .clear-knowledge button,
+    .clear-knowledge [role='alert'] {
+      color: var(--color-error);
     }
     .content,
     code {
@@ -594,6 +623,9 @@ export class EnvironmentKnowledge {
   protected readonly patches = signal<KnowledgePatch[]>([]);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly clearing = signal(false);
+  protected readonly cleared = signal(false);
+  protected readonly clearError = signal('');
   protected readonly view = signal<'knowledge' | 'patches'>('knowledge');
   protected readonly views = [
     { id: 'knowledge', label: 'Active knowledge' },
@@ -723,6 +755,33 @@ export class EnvironmentKnowledge {
       this.error.set('Could not apply this change. Refresh to check its current version.');
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  protected async clearKnowledge() {
+    if (
+      this.clearing() ||
+      !confirm('Permanently clear all facts, patches, and knowledge history for this workspace?')
+    ) {
+      return;
+    }
+
+    this.clearing.set(true);
+    this.cleared.set(false);
+    this.clearError.set('');
+    try {
+      await this.workspaces.request('DELETE', `/workspaces/${this.workspaceId()}/knowledge`);
+      this.view.set('knowledge');
+      await this.load();
+      this.cleared.set(true);
+    } catch (error) {
+      this.clearError.set(
+        error instanceof HttpErrorResponse
+          ? (error.error?.error?.message ?? 'Could not clear workspace knowledge.')
+          : 'Could not clear workspace knowledge.',
+      );
+    } finally {
+      this.clearing.set(false);
     }
   }
 }

@@ -135,6 +135,54 @@ export class WorkspaceService {
     }
   }
 
+  async clearKnowledge(workspaceId: string, userId: string): Promise<void> {
+    await this.locked(workspaceId, async transaction => {
+      await this.authorization.workspace(
+        workspaceId,
+        userId,
+        IAM_ACTION.WorkspaceManage,
+        transaction,
+      );
+
+      // Serialize with the environment locks used by knowledge writers.
+      await this.environments.execute(
+        'SELECT id FROM auth.environment WHERE workspace_id = $1 ORDER BY id FOR UPDATE',
+        [workspaceId],
+        {transaction},
+      );
+      const activeRuns = (await this.workspaces.execute(
+        `SELECT id FROM execution.run
+         WHERE workspace_id = $1 AND status IN ('queued', 'running') AND agent_input IS NOT NULL
+         LIMIT 1`,
+        [workspaceId],
+        {transaction},
+      )) as {id: string}[];
+      if (activeRuns.length)
+        throw new HttpErrors.Conflict(
+          'Finish or cancel active agent runs before clearing workspace knowledge.',
+        );
+
+      const environments =
+        '(SELECT id FROM auth.environment WHERE workspace_id = $1)';
+      const patches =
+        `(SELECT id FROM knowledge.knowledge_patch WHERE environment_id IN ${environments})`;
+      const facts =
+        `(SELECT id FROM knowledge.environment_knowledge WHERE environment_id IN ${environments})`;
+      // An applied verification and its patch reference each other.
+      for (const statement of [
+        `DELETE FROM knowledge.run_patch WHERE patch_id IN ${patches}`,
+        `DELETE FROM knowledge.run_knowledge WHERE knowledge_id IN ${facts}`,
+        `UPDATE knowledge.knowledge_patch SET applied_verification_id = NULL
+         WHERE environment_id IN ${environments} AND applied_verification_id IS NOT NULL`,
+        `DELETE FROM knowledge.knowledge_verification WHERE patch_id IN ${patches}`,
+        `DELETE FROM knowledge.knowledge_patch WHERE environment_id IN ${environments}`,
+        `DELETE FROM knowledge.environment_knowledge WHERE environment_id IN ${environments}`,
+      ]) {
+        await this.workspaces.execute(statement, [workspaceId], {transaction});
+      }
+    });
+  }
+
   async update(
     workspaceId: string,
     userId: string,
