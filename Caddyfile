@@ -5,9 +5,27 @@
 }
 
 :{$PORT:8080} {
+	map {env.API_PROXY_TARGET} {api_upstream} {api_tls_host} {
+		"" 127.0.0.1:3000
+		~^http://((?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\]):[0-9]+)$ ${1}
+		~^https://([a-zA-Z0-9.-]+)$ ${1}:443 ${1}
+		~^https://([a-zA-Z0-9.-]+):([0-9]+)$ ${1}:${2} ${1}
+		default "" ""
+	}
+
 	@api path /api /api/*
 	handle @api {
-		reverse_proxy {$API_PROXY_TARGET:http://127.0.0.1:3000}
+		@invalid_api_target expression `{api_upstream} == ""`
+		respond @invalid_api_target "API_PROXY_TARGET must be an HTTP origin with a port or an HTTPS origin" 503
+
+		@https_api_target expression `{api_tls_host} != ""`
+		reverse_proxy @https_api_target {api_upstream} {
+			header_up Host {api_tls_host}
+			transport http {
+				tls
+			}
+		}
+		reverse_proxy {api_upstream}
 	}
 
 	handle {
