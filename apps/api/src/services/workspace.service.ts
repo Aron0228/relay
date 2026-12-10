@@ -135,6 +135,40 @@ export class WorkspaceService {
     }
   }
 
+  async exportKnowledge(workspaceId: string, userId: string) {
+    await this.requireMember(workspaceId, userId);
+
+    const [result] = (await this.workspaces.execute(
+      `WITH environments AS (
+         SELECT id, name, base_url AS "baseUrl", deleted_at AS "deletedAt"
+         FROM auth.environment WHERE workspace_id = $1 AND deleted_at IS NULL
+       ), facts AS (
+         SELECT f.* FROM knowledge.environment_knowledge f JOIN environments e ON e.id = f.environment_id
+         WHERE f.verification_status <> 'retired'
+       ), patches AS (
+         SELECT p.* FROM knowledge.knowledge_patch p JOIN environments e ON e.id = p.environment_id
+         WHERE p.knowledge_id IS NULL OR p.knowledge_id IN (SELECT id FROM facts)
+       )
+       SELECT jsonb_build_object(
+         'workspace', jsonb_build_object('id', w.id, 'name', w.name),
+         'exportedAt', now(),
+         'environments', COALESCE((SELECT jsonb_agg(e ORDER BY e.name, e.id) FROM environments e), '[]'::jsonb),
+         'facts', COALESCE((SELECT jsonb_agg(f ORDER BY f.created_at, f.id) FROM facts f), '[]'::jsonb),
+         'patches', COALESCE((SELECT jsonb_agg(p ORDER BY p.created_at, p.id) FROM patches p), '[]'::jsonb),
+         'verifications', COALESCE((
+           SELECT jsonb_agg(v ORDER BY v.sequence)
+           FROM knowledge.knowledge_verification v JOIN patches p ON p.id = v.patch_id
+         ), '[]'::jsonb)
+       ) AS snapshot
+       FROM auth.workspace w WHERE w.id = $1 AND w.deleted_at IS NULL`,
+      [workspaceId],
+    )) as {snapshot: object}[];
+
+    if (!result) throw new HttpErrors.NotFound('Workspace not found');
+
+    return result.snapshot;
+  }
+
   async clearKnowledge(workspaceId: string, userId: string): Promise<void> {
     await this.locked(workspaceId, async transaction => {
       await this.authorization.workspace(
@@ -461,11 +495,17 @@ export class WorkspaceService {
     }));
   }
 
-  async environment(workspaceId: string, userId: string, id: string) {
-    await this.requireMember(workspaceId, userId);
-    const environment = await this.environments.findOne({
-      where: {id, workspaceId, deletedAt: {eq: null as unknown as Date}},
-    });
+  async environment(
+    workspaceId: string,
+    userId: string,
+    id: string,
+    transaction?: Transaction,
+  ) {
+    await this.requireMember(workspaceId, userId, false, transaction);
+    const environment = await this.environments.findOne(
+      {where: {id, workspaceId, deletedAt: {eq: null as unknown as Date}}},
+      {transaction},
+    );
 
     if (!environment) throw new HttpErrors.NotFound('Environment not found');
 

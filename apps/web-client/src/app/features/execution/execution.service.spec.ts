@@ -51,14 +51,22 @@ describe('Activity streaming', () => {
         }),
       }),
     );
+    const inspection = {
+      id: 'planner-route',
+      sequence: 9,
+      type: 'planner.surface',
+      payload: { path: '/catalog' },
+    };
+    first.dispatchEvent(new MessageEvent(inspection.type, { data: JSON.stringify(inspection) }));
 
     first.onerror?.();
 
     await vi.advanceTimersByTimeAsync(2000);
 
-    expect(receive).toHaveBeenCalledOnce();
+    expect(receive).toHaveBeenCalledTimes(2);
+    expect(receive).toHaveBeenLastCalledWith(inspection);
     expect(first.options.withCredentials).toBe(true);
-    expect(FakeEventSource.instances[1].url).toContain('after=8');
+    expect(FakeEventSource.instances[1].url).toContain('after=9');
 
     stop();
 

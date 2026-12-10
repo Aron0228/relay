@@ -1,11 +1,29 @@
 import {authenticate} from '@loopback/authentication';
 import {inject, service} from '@loopback/core';
-import {del, get, param, patch, post, requestBody} from '@loopback/rest';
+import {
+  del,
+  get,
+  HttpErrors,
+  param,
+  patch,
+  post,
+  requestBody,
+  Response,
+  RestBindings,
+} from '@loopback/rest';
 import {SecurityBindings, securityId, UserProfile} from '@loopback/security';
+import {z} from 'zod';
 import {authorizeIam, IAM_ACTION, IAM_RESOURCE_TYPE} from '../authorization';
 import {TestScheduleService} from '../services/test-schedule.service';
 import {GeneralTestingService} from '../services/general-testing.service';
 import {IssueCandidateService} from '../services/issue-candidate.service';
+
+const runInput = z
+  .object({
+    environmentId: z.uuid(),
+    instructions: z.string().trim().max(4000).optional(),
+  })
+  .strict();
 
 @authenticate('session')
 export class GeneralTestingController {
@@ -69,6 +87,33 @@ export class GeneralTestingController {
     @inject(SecurityBindings.USER) user: UserProfile,
   ) {
     return this.testing.list(workspaceId, user[securityId]);
+  }
+
+  @authorizeIam(IAM_ACTION.RunCreate, IAM_RESOURCE_TYPE.Workspace)
+  @post('/api/workspaces/{workspaceId}/general-tests', {
+    responses: {'202': {description: 'General test queued'}},
+  })
+  async runNow(
+    @param.path.string('workspaceId', {schema: {format: 'uuid'}})
+    workspaceId: string,
+    @requestBody() body: object,
+    @inject(SecurityBindings.USER) user: UserProfile,
+    @inject(RestBindings.Http.RESPONSE) response: Response,
+  ) {
+    const input = runInput.safeParse(body);
+    if (!input.success)
+      throw new HttpErrors.UnprocessableEntity(
+        input.error.issues.map(issue => issue.message).join('; '),
+      );
+
+    const task = await this.testing.runNow(
+      workspaceId,
+      user[securityId],
+      input.data.environmentId,
+      input.data.instructions,
+    );
+    response.status(202);
+    return task;
   }
 
   @authorizeIam(IAM_ACTION.GeneralTestRead, IAM_RESOURCE_TYPE.Workspace)

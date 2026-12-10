@@ -5,23 +5,23 @@ import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import {AgentInput, AgentResult} from '../ai/types';
 import {
   GeneralArea,
-  planGeneralTest,
+  GENERAL_PLAN_MAX_PAGES,
   GENERAL_PLAN_TOKEN_BUDGET,
-  GENERAL_PLAN_PROMPT_VERSION,
+  generalTestLimits,
 } from '../ai/general-testing';
-import {OpenAiCompatibleProvider} from '../ai/openai-compatible.provider';
-import {Task, RUN_STAGE, RUN_RESULT_TYPE, IssueCandidate} from '../models';
+import {Task, RUN_STAGE, IssueCandidate} from '../models';
 import {
   TaskRepository,
   RunRepository,
   RunResultRepository,
   RunEventRepository,
   IssueCandidateRepository,
-  KnowledgePatchRepository,
+  GithubRepositoryRepository,
 } from '../repositories';
 import {IamAuthorizationService} from './iam-authorization.service';
 import {IssueCandidateService} from './issue-candidate.service';
 import {GithubConnectionService} from './github-connection.service';
+import {WorkspaceService} from './workspace.service';
 import {
   WorkerService,
   WORKER_SERVICE_OPTIONS_BINDING_KEY,
@@ -37,7 +37,6 @@ export class GeneralTestingService {
   private timer?: ReturnType<typeof setInterval>;
   private pending?: Promise<void>;
   private stopping = false;
-  private planning = new Set<AbortController>();
 
   constructor(
     @repository(TaskRepository) private tasks: TaskRepository,
@@ -46,14 +45,15 @@ export class GeneralTestingService {
     @repository(RunEventRepository) private events: RunEventRepository,
     @repository(IssueCandidateRepository)
     private candidates: IssueCandidateRepository,
-    @repository(KnowledgePatchRepository)
-    private patches: KnowledgePatchRepository,
+    @repository(GithubRepositoryRepository)
+    private repositories: GithubRepositoryRepository,
     @service(IamAuthorizationService)
     private authorization: IamAuthorizationService,
     @service(IssueCandidateService)
     private candidateFlow: IssueCandidateService,
     @service(GithubConnectionService)
     private connections: GithubConnectionService,
+    @service(WorkspaceService) private workspaces: WorkspaceService,
     @service(WorkerService) private workers: WorkerService,
     @inject(WORKER_SERVICE_OPTIONS_BINDING_KEY, {optional: true})
     private options: WorkerServiceOptions = {},
@@ -86,8 +86,107 @@ export class GeneralTestingService {
   async stop() {
     this.stopping = true;
     clearInterval(this.timer);
-    for (const controller of this.planning) controller.abort();
     await this.pending;
+  }
+
+  async runNow(
+    workspaceId: string,
+    userId: string,
+    environmentId: string,
+    instructions?: string,
+  ) {
+    if (this.stopping || process.env.GENERAL_TESTING_ENABLED === 'false')
+      throw new HttpErrors.ServiceUnavailable('General testing is unavailable');
+
+    const transaction = await this.tasks.beginTransaction(
+      IsolationLevel.READ_COMMITTED,
+    );
+    const options = {transaction};
+    try {
+      await this.tasks.execute(
+        'SELECT id FROM auth.workspace WHERE id = $1 FOR UPDATE',
+        [workspaceId],
+        options,
+      );
+      await this.authorization.workspace(
+        workspaceId,
+        userId,
+        IAM_ACTION.RunCreate,
+        transaction,
+      );
+      const environment = await this.workspaces.environment(
+        workspaceId,
+        userId,
+        environmentId,
+        transaction,
+      );
+      const connectedRepository =
+        environment.repositoryId &&
+        (await this.repositories.findOne(
+          {
+            where: {
+              id: environment.repositoryId,
+              workspaceId,
+              disconnectedAt: {eq: null as unknown as Date},
+            },
+          },
+          options,
+        ));
+      if (!connectedRepository)
+        throw new HttpErrors.UnprocessableEntity(
+          'Connect this environment to a GitHub repository before running a general test',
+        );
+
+      const task = await this.enqueue(
+        {
+          workspaceId,
+          environmentId,
+          repositoryId: connectedRepository.id,
+          requestedBy: userId,
+          targetUrl: environment.baseUrl,
+          issueTitle: `General test · ${environment.name}`,
+          issueBody: instructions || 'Test the main user workflows in this environment.',
+        },
+        transaction,
+      );
+      await transaction.commit();
+      return task;
+    } catch (error) {
+      await transaction.rollback();
+      throw error;
+    }
+  }
+
+  enqueue(
+    input: Pick<
+      Task,
+      | 'workspaceId'
+      | 'environmentId'
+      | 'repositoryId'
+      | 'requestedBy'
+      | 'scheduleId'
+      | 'scheduledFor'
+      | 'targetUrl'
+      | 'issueTitle'
+      | 'issueBody'
+    >,
+    transaction: Transaction,
+  ) {
+    return this.tasks.create(
+      {
+        ...input,
+        kind: 'general_testing',
+        status: 'pending',
+        feedbackStatus: 'sent',
+        generalState: {
+          phase: 'planning',
+          limits: generalTestLimits(),
+          processedRuns: [],
+          reservedTokens: 0,
+        },
+      },
+      {transaction},
+    );
   }
 
   async list(workspaceId: string, userId: string) {
@@ -196,7 +295,7 @@ export class GeneralTestingService {
       order: ['createdAt ASC'],
       limit: 50,
     });
-    // Browser work is queued independently; planning one workspace must not block another.
+    // Reconcile and dispatch independently across workspaces.
     for (let index = 0; index < tasks.length; index += 3) {
       await Promise.all(
         tasks.slice(index, index + 3).map(task => this.process(task.id)),
@@ -234,7 +333,7 @@ export class GeneralTestingService {
         task.environmentId,
       );
       if (target.targetUrl !== task.targetUrl)
-        throw new Error('The scheduled target URL changed during the test');
+        throw new Error('The target URL changed during the test');
 
       if (state.phase === 'planning') await this.plan(task, token);
       else await this.reconcile(task, token);
@@ -274,204 +373,142 @@ export class GeneralTestingService {
   }
 
   private async plan(task: Task, token: string) {
-    const state = task.generalState!;
-    const attempts = await this.runs.count({
-      taskId: task.id,
-      stage: RUN_STAGE.GeneralPlanning,
-    });
-    if (
-      attempts.count >= 3 ||
-      state.reservedTokens + GENERAL_PLAN_TOKEN_BUDGET > state.limits.maxTokens
-    )
-      throw new Error('The planning budget was reached');
-    state.reservedTokens += GENERAL_PLAN_TOKEN_BUDGET;
-    const reservation = await this.tasks.updateAll(
-      {generalState: state},
-      {
-        id: task.id,
-        workflowToken: token,
-        endedAt: {eq: null as unknown as Date},
-        cancelRequested: false,
-      },
+    const transaction = await this.tasks.beginTransaction(
+      IsolationLevel.READ_COMMITTED,
     );
-    if (!reservation.count) return;
-    await this.runs.updateAll(
-      {
-        status: 'failed',
-        endedAt: new Date(),
-        error: 'Planning was interrupted before its result was committed',
-      },
-      {taskId: task.id, stage: RUN_STAGE.GeneralPlanning, status: 'running'},
-    );
-    const run = await this.runs.create({
-      id: randomUUID(),
-      taskId: task.id,
-      workspaceId: task.workspaceId,
-      environmentId: task.environmentId,
-      userId: task.requestedBy,
-      stage: RUN_STAGE.GeneralPlanning,
-      attempt: attempts.count + 1,
-      scriptName: 'agent',
-      status: 'running',
-      startedAt: new Date(),
-      agentInput: {prompt: task.issueBody, targetUrl: task.targetUrl!},
-      viewTokenHash: createHash('sha256').update(randomBytes(32)).digest('hex'),
-    });
-    const cancellation = new AbortController();
-    this.planning.add(cancellation);
-    const remaining =
-      state.limits.timeoutMs -
-      (Date.now() - new Date(task.createdAt!).getTime());
-    const timer = setInterval(() => {
-      this.tasks
-        .findById(task.id)
-        .then(current => {
-          if (
-            current.cancelRequested ||
-            current.endedAt ||
-            current.workflowToken !== token
-          )
-            cancellation.abort();
-        })
-        .catch(() => cancellation.abort());
-    }, 1000);
+    const options = {transaction};
+    let queuedRunId: string | undefined;
     try {
-      const patches = await this.patches.find({
-        where: {
-          environmentId: task.environmentId,
-          scopeOrigin: new URL(task.targetUrl!).origin,
-          status: 'pending',
-        },
-        order: ['createdAt ASC'],
-        limit: 5,
-      });
-      const hints = patches.map(patch => ({
-        path: patch.scopePath,
-        reason: patch.reason.slice(0, 300),
-      }));
-      const {
-        plan,
-        metrics,
-        attempts: responseAttempts,
-      } = await planGeneralTest(
-        new OpenAiCompatibleProvider(),
-        task.targetUrl!,
-        task.issueBody,
-        hints,
-        AbortSignal.any([
-          cancellation.signal,
-          AbortSignal.timeout(Math.max(1, Math.min(90000, remaining))),
-        ]),
-        state.limits.maxAreas,
+      await this.tasks.execute(
+        'SELECT id FROM execution.task WHERE id=$1 FOR UPDATE',
+        [task.id],
+        options,
       );
+      const current = await this.tasks.findById(task.id, undefined, options);
       if (
-        patches.length &&
-        !plan.areas.some(area => area.path === patches[0].scopePath)
+        current.endedAt ||
+        current.cancelRequested ||
+        current.workflowToken !== token
       ) {
-        plan.areas = [
-          ...plan.areas.slice(0, state.limits.maxAreas - 1),
-          {
-            title: 'Check stored knowledge',
-            path: patches[0].scopePath,
-            instruction:
-              'Visit this route safely and check supplied knowledge patch candidates against fresh observations. Use the knowledge verification tools; do not invent a bug.',
-          },
-        ];
+        await transaction.rollback();
+        return;
       }
-      const transaction = await this.tasks.beginTransaction(
-        IsolationLevel.READ_COMMITTED,
+
+      const state = current.generalState!;
+      const planningRuns = await this.runs.find(
+        {
+          where: {taskId: task.id, stage: RUN_STAGE.GeneralPlanning},
+          order: ['attempt DESC'],
+        },
+        options,
       );
-      try {
-        await this.tasks.execute(
-          'SELECT id FROM execution.task WHERE id=$1 FOR UPDATE',
-          [task.id],
-          {transaction},
-        );
-        const current = await this.tasks.findById(task.id, undefined, {
-          transaction,
-        });
-        if (
-          current.endedAt ||
-          current.cancelRequested ||
-          current.workflowToken !== token
-        ) {
-          await transaction.rollback();
-          return;
+      const latest = planningRuns[0];
+      if (latest?.agentInput?.generalPlanning) {
+        if (latest.status === 'queued') queuedRunId = latest.id;
+        else if (latest.status !== 'running') {
+          const result = await this.results.findOne(
+            {where: {runId: latest.id}},
+            options,
+          );
+          const plan = result?.result.generalPlan;
+          if (latest.status !== 'completed' || !plan)
+            throw new Error(
+              latest.error ?? 'The planner did not produce a test plan',
+            );
+          await this.tasks.updateById(
+            task.id,
+            {
+              generalState: {
+                ...state,
+                phase: 'exploring',
+                summary: plan.summary,
+                areas: plan.areas,
+                taskCount: plan.taskCount,
+              },
+            },
+            options,
+          );
         }
-        const result: AgentResult = {
-          verdict: 'passed',
-          summary: plan.summary,
-          confidence: 0,
-          steps: [],
-          observations: [],
-          stopReason: 'finished',
-          turns: responseAttempts,
-          toolCalls: responseAttempts,
-          tokenUsage: metrics,
-          model: process.env.AI_MODEL ?? 'qwen3:8b',
-          promptVersion: GENERAL_PLAN_PROMPT_VERSION,
-        };
-        await this.results.create(
+      } else {
+        const {limits} = state;
+        const remainingTokens =
+          limits.maxTokens - state.reservedTokens - GENERAL_PLAN_TOKEN_BUDGET;
+        const remainingCalls =
+          (limits.totalToolCalls ?? 180) - (state.reservedToolCalls ?? 0);
+        const maxPages = Math.min(
+          GENERAL_PLAN_MAX_PAGES,
+          remainingCalls - limits.maxToolCalls,
+        );
+        const maxAreas = Math.min(
+          limits.maxAreas,
+          Math.floor(remainingTokens / limits.runTokens),
+          Math.floor((remainingCalls - maxPages) / limits.maxToolCalls),
+        );
+        if (planningRuns.length >= 3 || maxAreas < 1 || maxPages < 1)
+          throw new Error(
+            'The remaining budget cannot cover planning and a discovery task',
+          );
+
+        // A planner from before queued planning has no worker to resume it.
+        if (latest?.status === 'running') {
+          await this.runs.updateById(
+            latest.id,
+            {
+              status: 'failed',
+              endedAt: new Date(),
+              error: 'Planning was interrupted before its result was committed',
+            },
+            options,
+          );
+        }
+
+        const run = await this.runs.create(
           {
-            runId: run.id,
-            type: RUN_RESULT_TYPE.GeneralPlanning,
-            status: result.verdict,
-            confidence: 0,
-            result,
+            id: randomUUID(),
+            taskId: task.id,
+            workspaceId: task.workspaceId,
+            environmentId: task.environmentId,
+            userId: task.requestedBy,
+            stage: RUN_STAGE.GeneralPlanning,
+            attempt: planningRuns.length + 1,
+            scriptName: 'agent',
+            status: 'queued',
+            agentInput: {
+              prompt: task.issueBody,
+              targetUrl: task.targetUrl!,
+              generalPlanning: {maxAreas, maxPages},
+              budget: {
+                maxTurns: 2,
+                maxToolCalls: maxPages,
+                timeoutMs: 90000,
+                maxTokens: GENERAL_PLAN_TOKEN_BUDGET,
+              },
+            },
+            viewTokenHash: createHash('sha256')
+              .update(randomBytes(32))
+              .digest('hex'),
           },
-          {transaction},
-        );
-        await this.runs.updateById(
-          run.id,
-          {status: 'completed', endedAt: new Date()},
-          {transaction},
-        );
-        await this.events.create(
-          {
-            runId: run.id,
-            type: 'agent.activity',
-            payload: {kind: 'message', text: plan.summary},
-          },
-          {transaction},
-        );
-        await this.events.create(
-          {runId: run.id, type: 'run.completed', payload: {}},
-          {transaction},
+          options,
         );
         await this.tasks.updateById(
           task.id,
           {
-            status: 'running',
-            startedAt: task.startedAt ?? new Date(),
             generalState: {
               ...state,
-              phase: 'exploring',
-              summary: plan.summary,
-              areas: plan.areas,
-              reservedTokens: state.reservedTokens,
+              reservedTokens: state.reservedTokens + GENERAL_PLAN_TOKEN_BUDGET,
+              reservedToolCalls: (state.reservedToolCalls ?? 0) + maxPages,
             },
           },
-          {transaction},
+          options,
         );
-        await transaction.commit();
-      } catch (error) {
-        await transaction.rollback();
-        throw error;
+        queuedRunId = run.id;
       }
+      await transaction.commit();
     } catch (error) {
-      await this.runs.updateAll(
-        {
-          status: 'failed',
-          endedAt: new Date(),
-          error: (error as Error).message,
-        },
-        {id: run.id, status: 'running'},
-      );
+      await transaction.rollback();
       throw error;
-    } finally {
-      clearInterval(timer);
-      this.planning.delete(cancellation);
     }
+    if (queuedRunId) await this.dispatch(queuedRunId);
   }
 
   private async reconcile(task: Task, token: string) {
@@ -675,15 +712,17 @@ export class GeneralTestingService {
     const existingQueued = await this.runs.find({
       where: {taskId: task.id, status: 'queued'},
     });
-    for (const run of existingQueued) {
-      try {
-        await this.workers.enqueueRecordedRun(run.id);
-      } catch (error) {
-        console.info('General test dispatch will retry', {
-          runId: run.id,
-          error: (error as Error).message,
-        });
-      }
+    for (const run of existingQueued) await this.dispatch(run.id);
+  }
+
+  private async dispatch(runId: string) {
+    try {
+      await this.workers.enqueueRecordedRun(runId);
+    } catch (error) {
+      console.info('General test dispatch will retry', {
+        runId,
+        error: (error as Error).message,
+      });
     }
   }
 
@@ -695,12 +734,28 @@ export class GeneralTestingService {
     transaction: Transaction,
   ) {
     const limits = task.generalState!.limits;
+    const features = area.features?.map(
+      feature => `- ${feature.label} (${feature.path})`,
+    );
+    const assignment = [
+      `Task: ${area.title} (start at ${area.path})`,
+      features?.length
+        ? `Assigned features:\n${features.join('\n')}`
+        : undefined,
+      `Functional checks: ${area.instruction}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
     const input: AgentInput = {
       prompt: candidate
         ? `Independently replay this candidate: ${candidate.title}`
-        : `Explore ${area.path}: ${area.instruction}`,
+        : assignment,
       targetUrl: task.targetUrl!,
-      generalTesting: {path: area.path, title: area.title},
+      generalTesting: {
+        path: area.path,
+        title: area.title,
+        features: area.features,
+      },
       budget: {
         maxTurns: limits.maxTurns,
         maxToolCalls: limits.maxToolCalls,
@@ -713,7 +768,9 @@ export class GeneralTestingService {
           number: 0,
           url: task.targetUrl!,
           title: area.title,
-          body: `${task.issueBody}\nAssigned area: ${area.path}\n${area.instruction}`,
+          body: candidate
+            ? `${task.issueBody}\n\n${assignment}`
+            : task.issueBody,
         },
         environment: {
           id: task.environmentId,

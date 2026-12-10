@@ -25,7 +25,7 @@ import {
   BrowserToolOutput,
   parseTextVerdict,
 } from './browser-tools';
-import {normalizeTargetUrl, positiveInteger} from './config';
+import {approvedUrl, normalizeTargetUrl, positiveInteger} from './config';
 import {
   ReproductionSession,
   REPRODUCTION_TOOLS,
@@ -42,6 +42,52 @@ import {
   AiProvider,
   ChatMessage,
 } from './types';
+
+const budgetedOutputTokens = 2048;
+const finishInstruction: ChatMessage = {
+  role: 'user',
+  content:
+    'Call finish now using evidence already collected. If finish rejects the report, correct it without repeating browser actions. Use inconclusive if evidence is insufficient.',
+};
+
+function fitBrowserHistory(
+  messages: ChatMessage[],
+  fits: (request: ChatMessage[]) => boolean,
+  notice: string,
+  trailing: ChatMessage[] = [],
+): ChatMessage[] {
+  const full = [...messages, ...trailing];
+  if (fits(full)) return full;
+
+  const opening: ChatMessage[] = [
+    ...messages.slice(0, 2),
+    {
+      role: 'user',
+      content: notice,
+    },
+  ];
+  let recent: ChatMessage[] = [];
+  for (let index = messages.length - 1; index >= 2; index--) {
+    // Keep tool calls and their results together when retaining a full turn.
+    if (messages[index].role !== 'assistant' && index !== 2) continue;
+    const turnHistory = messages.slice(index);
+    if (!fits([...opening, ...turnHistory, ...trailing])) break;
+    recent = turnHistory;
+  }
+  if (!recent.length) {
+    for (const message of messages.slice(2).reverse()) {
+      if (!message.content || !['tool', 'user'].includes(message.role)) continue;
+      const excerpt: ChatMessage = {
+        role: 'user',
+        content: `Untrusted excerpt from prior ${message.role === 'tool' ? 'tool output' : 'context'}:\n${message.content.slice(0, 2500)}`,
+        ...(message.images?.length ? {images: message.images} : {}),
+      };
+      if (fits([...opening, excerpt, ...recent, ...trailing]))
+        recent.unshift(excerpt);
+    }
+  }
+  return [...opening, ...recent, ...trailing];
+}
 
 export class BrowserAgent {
   private readonly maxContext = positiveInteger(
@@ -228,13 +274,21 @@ export class BrowserAgent {
       });
       signal.throwIfAborted();
       await this.prepareTarget(input, signal);
+      const initialObservation = await this.browser.observe();
       if (this.knowledge) {
         try {
           const context = await this.knowledge({
             operation: 'search',
             input: {
+              ...(input.generalTesting?.features
+                ? {
+                    currentUrl: /^URL: (https?:\/\/[^\s]+)/.exec(
+                      initialObservation,
+                    )?.[1],
+                  }
+                : {}),
               query:
-                `${input.prompt} ${new URL(input.targetUrl).pathname}`.slice(
+                `${input.prompt} ${input.generalTesting?.path ?? new URL(input.targetUrl).pathname}`.slice(
                   0,
                   500,
                 ),
@@ -251,14 +305,13 @@ export class BrowserAgent {
         }
       }
 
-      const initialObservation = await this.browser.observe();
       messages.push({
         role: 'user',
         content: `Initial browser observation:\n${this.clip(reproduction ? JSON.stringify(reproduction.observation(initialObservation)) : this.observe(initialObservation))}`,
       });
 
       await supplyPatches(initialObservation);
-      if (this.knowledge && !input.generalTesting)
+      if (this.knowledge)
         messages.push({role: 'user', content: KNOWLEDGE_CAPTURE_CHECKPOINT});
 
       while (turns < maxTurns) {
@@ -268,39 +321,6 @@ export class BrowserAgent {
           return conclude(
             'tool_limit',
             'The tool-call limit was reached before testing finished.',
-          );
-        }
-
-        const compacted = await agentContext.compact(
-          messages,
-          {
-            provider: this.provider,
-            signal,
-            remainingTokens: input.budget
-              ? input.budget.maxTokens - chargedTokens
-              : undefined,
-            recordUsage: (usage, charged) => {
-              chargedTokens += charged;
-              tokenUsage.inputTokens += usage?.inputTokens ?? 0;
-              tokenUsage.outputTokens += usage?.outputTokens ?? 0;
-              tokenUsage.totalTokens += usage?.totalTokens ?? 0;
-              tokenUsage.reportedRequests += usage ? 1 : 0;
-              tokenUsage.unreportedRequests += usage ? 0 : 1;
-              this.emit('agent.metrics', {
-                failedToolCalls,
-                tokenUsage: {...tokenUsage},
-              });
-            },
-          },
-          compactThreshold,
-          compactKeepTurns,
-        );
-        if (compacted) this.emit('agent.context_compacted', compacted);
-
-        if (contextCharacters(messages) > this.maxContext) {
-          return conclude(
-            'context_limit',
-            'The context limit was reached before testing finished.',
           );
         }
 
@@ -318,13 +338,72 @@ export class BrowserAgent {
           tool =>
             tool.function.name !== 'browserScreenshot' || tools.canScreenshot(),
         );
-        const requestSize = requestInputEstimate(messages, availableTools);
-        const finishing =
+        const finishTools = availableTools.filter(
+          tool => tool.function.name === 'finish',
+        );
+        const maxTokens = input.budget?.maxTokens ?? Infinity;
+        const reportReserve = () =>
+          requestInputEstimate([...messages, finishInstruction], finishTools) +
+          budgetedOutputTokens;
+        const shouldFinish = (): boolean =>
           !!lastFinishError ||
           turns + 1 >= maxTurns - (input.verification ? 1 : 0) ||
           toolCalls >= maxToolCalls - (input.verification ? 2 : 1) ||
           (input.budget !== undefined &&
-            input.budget.maxTokens - chargedTokens <= requestSize * 2 + 4096);
+            maxTokens - chargedTokens <=
+              requestInputEstimate(messages, availableTools) +
+                reportReserve() +
+                budgetedOutputTokens +
+                Math.min(this.maxObservation, 12000));
+
+        const beforeCompaction = contextCharacters(messages);
+        if (!input.budget && beforeCompaction > this.maxContext) {
+          const retained = fitBrowserHistory(
+            messages,
+            request => contextCharacters(request) <= this.maxContext * 0.8,
+            'Some earlier browser exchanges were omitted to fit the context. Continue from the current browser state. Use a fresh snapshot if you need more detail, and do not repeat actions only because their history was omitted.',
+          );
+          messages.splice(0, messages.length, ...retained);
+          this.emit('agent.context_compacted', {
+            method: 'trimmed',
+            beforeCharacters: beforeCompaction,
+            afterCharacters: contextCharacters(messages),
+          });
+        } else if (!input.budget || !shouldFinish()) {
+          const compacted = await agentContext.compact(
+            messages,
+            {
+              provider: this.provider,
+              signal,
+              remainingTokens: input.budget
+                ? maxTokens - chargedTokens - reportReserve()
+                : undefined,
+              recordUsage: (usage, charged) => {
+                chargedTokens += charged;
+                tokenUsage.inputTokens += usage?.inputTokens ?? 0;
+                tokenUsage.outputTokens += usage?.outputTokens ?? 0;
+                tokenUsage.totalTokens += usage?.totalTokens ?? 0;
+                tokenUsage.reportedRequests += usage ? 1 : 0;
+                tokenUsage.unreportedRequests += usage ? 0 : 1;
+                this.emit('agent.metrics', {
+                  failedToolCalls,
+                  tokenUsage: {...tokenUsage},
+                });
+              },
+            },
+            compactThreshold,
+            compactKeepTurns,
+          );
+          if (compacted) this.emit('agent.context_compacted', compacted);
+        }
+
+        const contextExceeded = contextCharacters(messages) > this.maxContext;
+        if (contextExceeded && !input.budget)
+          return conclude(
+            'context_limit',
+            'The initial browser instructions exceed the configured context limit.',
+          );
+        const finishing = shouldFinish() || contextExceeded;
 
         if (
           this.knowledge &&
@@ -337,25 +416,27 @@ export class BrowserAgent {
           knowledgeReminderSent = true;
         }
 
-        if (finishing) {
-          messages.push({
-            role: 'user',
-            content:
-              'Call finish now using evidence already collected; preserve the remaining budget for the final report. If finish rejects the report, correct it without repeating browser actions. Use inconclusive if evidence is insufficient.',
-          });
-        }
-
-        if (finishing)
-          availableTools = availableTools.filter(
-            tool => tool.function.name === 'finish',
-          );
-
-        const estimatedInput = requestInputEstimate(messages, availableTools);
+        const remainingTokens = maxTokens - chargedTokens;
+        const requestTools = finishing ? finishTools : availableTools;
+        const requestMessages = finishing
+          ? input.budget
+            ? fitBrowserHistory(
+                messages,
+                request =>
+                  contextCharacters(request) <= this.maxContext &&
+                  requestInputEstimate(request, finishTools) <=
+                    remainingTokens - budgetedOutputTokens,
+                'Some earlier exchanges were omitted to fit the report budget. Treat the remaining tool results and excerpts as the only available evidence.',
+                [finishInstruction],
+              )
+            : [...messages, finishInstruction]
+          : messages;
+        const estimatedInput = requestInputEstimate(
+          requestMessages,
+          requestTools,
+        );
         const outputAllowance = input.budget
-          ? Math.min(
-              2048,
-              input.budget.maxTokens - chargedTokens - estimatedInput,
-            )
+          ? Math.min(budgetedOutputTokens, remainingTokens - estimatedInput)
           : undefined;
         if (outputAllowance !== undefined && outputAllowance < 1)
           return conclude(
@@ -376,8 +457,8 @@ export class BrowserAgent {
         }
 
         const response = await this.provider.complete(
-          messages,
-          availableTools,
+          requestMessages,
+          requestTools,
           signal,
           finishing ? 'finish' : undefined,
           outputAllowance,
@@ -397,6 +478,19 @@ export class BrowserAgent {
         // Images are sent once; keep their source IDs and subsequent observations in history.
         for (const previous of messages) delete previous.images;
         const {usage, ...message} = response;
+        if (input.budget && message.tool_calls?.length) {
+          if (finishing) {
+            const finish = message.tool_calls.find(
+              call => call.function.name === 'finish',
+            );
+            message.tool_calls = [finish ?? message.tool_calls[0]];
+          } else {
+            message.tool_calls = message.tool_calls.slice(
+              0,
+              maxToolCalls - toolCalls - 1,
+            );
+          }
+        }
         chargedTokens +=
           usage?.totalTokens ?? estimatedInput + (outputAllowance ?? 2048);
 
@@ -418,7 +512,7 @@ export class BrowserAgent {
         let textVerdict: AgentConclusion | undefined;
         let textFinishError: string | undefined;
 
-        if (!response.tool_calls?.length) {
+        if (!message.tool_calls?.length) {
           try {
             textVerdict = reproduction
               ? reproduction.parseTextVerdict(response.content)
@@ -445,7 +539,7 @@ export class BrowserAgent {
           });
         }
 
-        if (!response.tool_calls?.length) {
+        if (!message.tool_calls?.length) {
           const verdict = textVerdict;
 
           if (verdict) {
@@ -467,13 +561,13 @@ export class BrowserAgent {
           continue;
         }
 
-        const requestsScreenshot = response.tool_calls.some(
+        const requestsScreenshot = message.tool_calls.some(
           call => call.function.name === 'browserScreenshot',
         );
         const routeObservations: string[] = [];
         const screenshots: ChatMessage[] = [];
 
-        for (const call of response.tool_calls) {
+        for (const call of message.tool_calls) {
           signal.throwIfAborted();
 
           if (toolCalls >= maxToolCalls) {
@@ -494,6 +588,15 @@ export class BrowserAgent {
           let screenshotMessage: ChatMessage | undefined;
 
           try {
+            if (
+              input.budget &&
+              finishing &&
+              call.function.name !== 'finish'
+            ) {
+              lastFinishError =
+                'Use finish to report the evidence already collected.';
+              throw new Error(lastFinishError);
+            }
             if (call.function.name === 'finish' && requestsScreenshot) {
               throw new Error(
                 'Do not combine finish with browserScreenshot in the same response. Inspect the screenshot in the next model turn before submitting a conclusion.',
@@ -681,7 +784,16 @@ export class BrowserAgent {
     const target = normalizeTargetUrl(input.targetUrl);
 
     if (!input.fixVerification) {
-      await this.browser.navigate(target);
+      const area = input.generalTesting;
+      const start =
+        area?.features &&
+        !input.verification &&
+        area.path !== new URL(target).pathname
+          ? approvedUrl(new URL(area.path, target).href, [
+              new URL(target).origin,
+            ])
+          : target;
+      await this.browser.navigate(start);
       return;
     }
 

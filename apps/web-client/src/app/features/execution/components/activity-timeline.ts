@@ -472,12 +472,19 @@ export class ActivityTimeline {
               : 'Incomplete';
 
       const patch = event.type === 'agent.knowledge_verification';
+      const inspection =
+        event.type === 'planner.surface'
+          ? 'Page inspected'
+          : event.type === 'planner.surface_unavailable'
+            ? 'Page inspection failed'
+            : '';
       const message = event.type === 'agent.summary' || payload['kind'] === 'message';
       const text = tool
         ? contextOf(tool, fields)
-        : String((patch ? payload['reason'] : payload['text']) ?? '');
+        : String((inspection ? payload['path'] : payload[patch ? 'reason' : 'text']) ?? '');
 
-      if (!tool && !patch && !['agent.activity', 'agent.summary'].includes(event.type)) return [];
+      if (!tool && !patch && !inspection && !['agent.activity', 'agent.summary'].includes(event.type))
+        return [];
 
       return [
         {
@@ -489,14 +496,12 @@ export class ActivityTimeline {
           duration,
           state,
           output: last.payload['output'] ?? last.payload['error'],
-          icon: tool ? (action?.icon ?? LucideCode) : LucideSparkles,
+          icon: tool ? (action?.icon ?? LucideCode) : inspection ? LucideListTree : LucideSparkles,
           title: tool
             ? (action?.label ?? tool)
             : patch
               ? `Knowledge patch · ${payload['result']}`
-              : message
-                ? 'Relay'
-                : 'Observation',
+              : inspection || (message ? 'Relay' : 'Observation'),
           text,
           longMessage:
             message && !patch && !tool && (text.length > 300 || text.split('\n').length > 5),

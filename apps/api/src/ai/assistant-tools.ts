@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {RUN_STATUS} from '../models/execution/run.model';
 import {AgentTool} from './types';
 import {ASSISTANT_CERTAINTY} from './assistant-types';
 
@@ -37,6 +38,7 @@ export const ASSISTANT_TOOL_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     .object({
       ...scope,
       query: z.string().max(200).default(''),
+      status: z.enum(Object.values(RUN_STATUS)).optional(),
       limit: z.number().int().min(1).max(10).default(5),
     })
     .strict(),
@@ -74,7 +76,7 @@ const descriptions: Record<string, string> = {
   [ASSISTANT_TOOL.Environments]:
     'List up to 50 environments in the current workspace.',
   [ASSISTANT_TOOL.Runs]:
-    'Search up to 10 recent runs, restricted to 1–90 days and optionally an environment. Use IDs from these results to read details.',
+    'Search up to 10 recent runs, restricted to 1–90 days and optionally an environment or run status. The query matches the title or run ID. Use IDs from these results to read details.',
   [ASSISTANT_TOOL.Run]:
     'Read a workspace run and its saved result. Does not expose credentials, access tokens or provider configuration.',
   [ASSISTANT_TOOL.Events]:

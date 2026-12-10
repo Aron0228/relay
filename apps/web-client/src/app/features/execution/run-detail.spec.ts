@@ -3,6 +3,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { RunDetail } from './run-detail';
 import { ExecutionService } from './execution.service';
 import { Run, RunEvent } from './execution.models';
+import { ActivityTimeline } from './components/activity-timeline';
 
 const run: Run = {
   id: 'bmo-run-123',
@@ -97,6 +98,34 @@ async function render(liveView: boolean, tools: RunEvent[] = [], failure?: Run) 
 }
 
 describe('Run and worker detail', () => {
+  it('shows saved planner inspections even when the planner posted no agent messages', () => {
+    const fixture = TestBed.createComponent(ActivityTimeline);
+    fixture.componentRef.setInput('events', [
+      {
+        id: 'planner-visit',
+        sequence: 1,
+        type: 'planner.surface',
+        payload: { path: '/catalog' },
+        createdAt: run.createdAt,
+      },
+      {
+        id: 'planner-visit-failed',
+        sequence: 2,
+        type: 'planner.surface_unavailable',
+        payload: { path: '/help' },
+        createdAt: run.createdAt,
+      },
+    ] satisfies RunEvent[]);
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain('Page inspected');
+    expect(text).toContain('/catalog');
+    expect(text).toContain('Page inspection failed');
+    expect(text).toContain('/help');
+    expect(text).not.toContain('No agent activity reported');
+  });
+
   it('keeps the original timeout ahead of evidence and the missing result in details on phones', async () => {
     vi.stubGlobal('innerWidth', 320);
 

@@ -30,6 +30,12 @@ void main() {
             'arguments': '{"name":"Add to cart","role":"button"}',
           },
         }),
+        RunEvent({
+          'id': 'planner-visit',
+          'sequence': '4',
+          'type': 'planner.surface',
+          'payload': {'path': '/catalog'},
+        }),
       ];
 
       await tester.pumpWidget(
@@ -47,6 +53,8 @@ void main() {
       expect(find.text('Click element'), findsOneWidget);
       expect(find.text('Add to cart'), findsOneWidget);
       expect(find.text('Incomplete'), findsOneWidget);
+      expect(find.text('Page inspected'), findsOneWidget);
+      expect(find.text('/catalog'), findsOneWidget);
       await tester.tap(find.text('Click element'));
       await tester.pumpAndSettle();
       expect(find.text('browserClick'), findsOneWidget);

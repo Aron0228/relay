@@ -16,6 +16,7 @@ const completionSchema = z.object({
   choices: z
     .array(
       z.object({
+        finish_reason: z.string().nullish(),
         message: z.object({
           role: z.literal('assistant'),
           content: z.string().nullable().optional(),
@@ -70,7 +71,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
         },
         body: JSON.stringify({
           model: this.model,
-          messages: messages.map(({images, ...message}) =>
+          messages: messages.map(({images, finishReason, ...message}) =>
             images?.length
               ? {
                   ...message,
@@ -127,6 +128,9 @@ export class OpenAiCompatibleProvider implements AiProvider {
       role: 'assistant',
       content: message.content ?? null,
       tool_calls: message.tool_calls,
+      ...(choices[0].finish_reason === 'length'
+        ? {finishReason: 'length' as const}
+        : {}),
       ...(usage
         ? {
             usage: {

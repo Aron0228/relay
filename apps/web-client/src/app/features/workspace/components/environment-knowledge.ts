@@ -88,6 +88,14 @@ interface KnowledgePatch {
           description="Observations saved by previous runs. They may need checking as the site changes."
         />
       }
+      <app-action-row>
+        <button appButton [disabled]="copying()" (click)="copyKnowledge()">
+          {{ copying() ? 'Copying…' : 'Copy knowledge base JSON' }}
+        </button>
+        @if (copyStatus()) {
+          <span role="status">{{ copyStatus() }}</span>
+        }
+      </app-action-row>
       <app-filter-bar [class.environment-control]="mobile()">
         <app-field controlId="knowledge-environment" label="Environment"
           ><app-select-field
@@ -626,6 +634,8 @@ export class EnvironmentKnowledge {
   protected readonly clearing = signal(false);
   protected readonly cleared = signal(false);
   protected readonly clearError = signal('');
+  protected readonly copying = signal(false);
+  protected readonly copyStatus = signal('');
   protected readonly view = signal<'knowledge' | 'patches'>('knowledge');
   protected readonly views = [
     { id: 'knowledge', label: 'Active knowledge' },
@@ -755,6 +765,40 @@ export class EnvironmentKnowledge {
       this.error.set('Could not apply this change. Refresh to check its current version.');
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  protected async copyKnowledge() {
+    const clipboard = navigator.clipboard;
+    if (!clipboard) {
+      this.copyStatus.set('Clipboard access is unavailable in this browser.');
+      return;
+    }
+
+    this.copying.set(true);
+    this.copyStatus.set('');
+    try {
+      const json = this.workspaces
+        .request<unknown>('GET', `/workspaces/${this.workspaceId()}/knowledge`)
+        .then((snapshot) => JSON.stringify(snapshot, null, 2));
+
+      if (typeof ClipboardItem === 'function' && typeof clipboard.write === 'function') {
+        // Start the clipboard write during the click, before the export request finishes.
+        const content = json.then((text) => new Blob([text], { type: 'text/plain' }));
+        await Promise.all([content, clipboard.write([new ClipboardItem({ 'text/plain': content })])]);
+      } else {
+        await clipboard.writeText(await json);
+      }
+
+      this.copyStatus.set('Knowledge base JSON copied.');
+    } catch (error) {
+      this.copyStatus.set(
+        error instanceof HttpErrorResponse
+          ? 'Could not load the knowledge base. Try again.'
+          : 'Could not copy the JSON. Check your browser’s clipboard permissions.',
+      );
+    } finally {
+      this.copying.set(false);
     }
   }
 

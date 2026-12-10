@@ -10,6 +10,7 @@ import {
   Locator,
 } from 'playwright';
 import {WorkerInput, WorkerMessage} from './protocol';
+import type {GeneralSurfacePage} from '../ai/general-testing';
 
 export interface BrowserLocator {
   selector?: string;
@@ -143,6 +144,110 @@ export class PlaywrightInterface {
           `Preview is not ready (HTTP ${response?.status() ?? 'unavailable'})`,
         );
     });
+  }
+
+  async inspectSurface(
+    targetUrl: string,
+    maxPages: number,
+    signal: AbortSignal,
+  ): Promise<GeneralSurfacePage[]> {
+    const target = new URL(targetUrl);
+    const pending = [target];
+    const seen = new Set([target.pathname]);
+    const pages: GeneralSurfacePage[] = [];
+
+    for (let index = 0; index < pending.length && index < maxPages; index++) {
+      signal.throwIfAborted();
+      const page = this.getPage();
+      try {
+        await this.navigate(pending[index].href, true, 6000);
+        const current = new URL(page.url());
+        if (!isApprovedOrigin(current, [target.origin])) continue;
+        const root = page.locator('body');
+        await root.waitFor({timeout: 3000});
+        const snapshot = await root.ariaSnapshot({timeout: 3000});
+        const controls = snapshot
+          .split('\n')
+          .filter(line =>
+            /^\s*- (navigation|menu|menubar|menuitem|heading|link|button|tab|textbox|searchbox|combobox|checkbox|form)\b/.test(
+              line,
+            ),
+          )
+          .slice(0, 22)
+          .map(line => line.slice(0, 120));
+        const navigation = page.locator(
+          'nav a:visible, [role="navigation"] a:visible, [role="menu"] a:visible, header a:visible',
+        );
+        const anchors = await navigation.evaluateAll(elements =>
+          elements.slice(0, 60).map(element => ({
+            href: element.getAttribute('href'),
+            label: (
+              element.getAttribute('aria-label') ??
+              element.textContent ??
+              ''
+            )
+              .trim()
+              .slice(0, 120),
+            ordinary:
+              !element.hasAttribute('download') &&
+              !element.hasAttribute('ping') &&
+              !element.hasAttribute('data-method'),
+          })),
+        );
+        const links = new Map<string, {path: string; label: string}>();
+        for (const anchor of anchors) {
+          if (!anchor.ordinary || !anchor.href || !anchor.label) continue;
+          let url: URL;
+          try {
+            url = new URL(anchor.href, current);
+          } catch {
+            continue;
+          }
+          if (
+            !isApprovedOrigin(url, [target.origin]) ||
+            url.search ||
+            url.hash ||
+            !/^\/(?!\/)[^?#\\]*$/.test(url.pathname) ||
+            url.pathname.length > 250 ||
+            /(?:log.?out|sign.?out|delete|remove|unsubscribe|checkout)/i.test(
+              anchor.label + ' ' + url.pathname,
+            )
+          )
+            continue;
+          links.set(JSON.stringify([url.pathname, anchor.label]), {
+            path: url.pathname,
+            label: anchor.label,
+          });
+          if (!seen.has(url.pathname) && pending.length < maxPages) {
+            seen.add(url.pathname);
+            pending.push(url);
+          }
+          if (links.size === 10) break;
+        }
+        const item = {
+          path: current.pathname,
+          controls,
+          links: [...links.values()],
+        };
+        if (!pages.some(existing => existing.path === item.path))
+          pages.push(item);
+        this.event('planner.surface', item);
+      } catch (error) {
+        signal.throwIfAborted();
+        this.event('planner.surface_unavailable', {
+          path: pending[index].pathname,
+          error: (error as Error).message,
+        });
+        if (index === 0)
+          throw new Error('The planner could not inspect the landing page');
+      }
+    }
+
+    if (!pages.length)
+      throw new Error(
+        'The planner did not observe a page in the configured environment',
+      );
+    return pages;
   }
 
   async fill(selector: string | BrowserLocator, value: string): Promise<void> {

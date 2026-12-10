@@ -1,6 +1,11 @@
 import {randomUUID} from 'node:crypto';
 import {KnowledgeRequest} from '../ai/knowledge-tools';
 import {BrowserAgent} from '../ai/browser-agent';
+import {
+  GENERAL_PLAN_PROMPT_VERSION,
+  planGeneralTest,
+} from '../ai/general-testing';
+import type {AgentInput, AgentResult} from '../ai/types';
 import {OpenAiCompatibleProvider} from '../ai/openai-compatible.provider';
 import {mkdir} from 'node:fs/promises';
 import {PlaywrightInterface} from './playwright.interface';
@@ -67,6 +72,125 @@ async function cancel(): Promise<void> {
   await browser?.cancel();
 }
 
+async function plan(
+  plannerBrowser: PlaywrightInterface,
+  agentInput: AgentInput,
+  knowledgeEnabled: boolean,
+): Promise<AgentResult> {
+  const {maxAreas, maxPages} = agentInput.generalPlanning!;
+  const signal = cancellation.signal;
+  const progress = (text: string) =>
+    emit({
+      type: 'event',
+      event: 'agent.activity',
+      payload: {kind: 'message', text},
+    });
+  progress(
+    `Inspecting up to ${maxPages} pages to identify visible features and navigation.`,
+  );
+  const surface = await plannerBrowser.inspectSurface(
+    agentInput.targetUrl,
+    maxPages,
+    signal,
+  );
+  progress(
+    `Building the test plan from ${surface.length} inspected ${surface.length === 1 ? 'page' : 'pages'}.`,
+  );
+  const query = surface
+    .flatMap(page => [
+      page.path,
+      ...page.links.map(link => link.label),
+      ...page.controls,
+    ])
+    .join(' ')
+    .slice(0, 500);
+  let knowledge: unknown;
+  const patches = new Map<
+    string,
+    {path: string; title: string; hypothesis: string}
+  >();
+  if (knowledgeEnabled) {
+    try {
+      const known = (await knowledgeRequest({
+        operation: 'search',
+        input: {query},
+      })) as {
+        records: {
+          scopePath: string;
+          title: string;
+          content: string;
+          verificationStatus: string;
+          stale: boolean;
+          referenceOnly: boolean;
+        }[];
+      };
+      knowledge = known.records.slice(0, 6).map(record => ({
+        path: record.scopePath,
+        title: record.title,
+        content: record.content.slice(0, 350),
+        status: record.verificationStatus,
+        stale: record.stale,
+        referenceOnly: record.referenceOnly,
+      }));
+      for (const page of surface) {
+        signal.throwIfAborted();
+        const currentUrl = new URL(page.path, agentInput.targetUrl).href;
+        const found = (await knowledgeRequest({
+          operation: 'patches',
+          input: {query, currentUrl},
+        })) as {
+          patches: {
+            id: string;
+            scopePath: string;
+            proposal: {title: string; content: string};
+          }[];
+        };
+        for (const patch of found.patches.slice(0, 2)) {
+          patches.set(patch.id, {
+            path: patch.scopePath,
+            title: patch.proposal.title,
+            hypothesis: patch.proposal.content.slice(0, 300),
+          });
+        }
+      }
+    } catch (error) {
+      signal.throwIfAborted();
+      emit({
+        type: 'event',
+        event: 'agent.knowledge_unavailable',
+        payload: {
+          error: (error as Error).message,
+        },
+      });
+    }
+  }
+
+  const provider = new OpenAiCompatibleProvider();
+  const result = await planGeneralTest(
+    provider,
+    agentInput.targetUrl,
+    agentInput.prompt,
+    {surface, knowledge, patches: [...patches.values()]},
+    signal,
+    maxAreas,
+  );
+  progress(result.plan.summary);
+  return {
+    verdict: 'passed',
+    summary: result.plan.summary,
+    confidence: 0,
+    steps: [],
+    observations: surface.map(page => page.path),
+    stopReason: 'finished',
+    turns: result.attempts,
+    toolCalls: surface.length,
+    tokenUsage: result.metrics,
+    model: provider.model,
+    promptVersion: GENERAL_PLAN_PROMPT_VERSION,
+    generalPlan: result.plan,
+  };
+}
+
 async function execute(input: WorkerInput): Promise<void> {
   const result: WorkerResult = {status: 'completed'};
 
@@ -84,17 +208,24 @@ async function execute(input: WorkerInput): Promise<void> {
         throw new Error('Agent input is required');
       }
 
-      const agent = new BrowserAgent(
-        new OpenAiCompatibleProvider(),
-        browser,
-        (event, payload) => emit({type: 'event', event, payload}),
-        input.knowledgeEnabled ? knowledgeRequest : undefined,
-      );
-
-      result.agentResult = await agent.run(
-        input.agentInput,
-        cancellation.signal,
-      );
+      if (input.agentInput.generalPlanning) {
+        result.agentResult = await plan(
+          browser,
+          input.agentInput,
+          input.knowledgeEnabled === true,
+        );
+      } else {
+        const agent = new BrowserAgent(
+          new OpenAiCompatibleProvider(),
+          browser,
+          (event, payload) => emit({type: 'event', event, payload}),
+          input.knowledgeEnabled ? knowledgeRequest : undefined,
+        );
+        result.agentResult = await agent.run(
+          input.agentInput,
+          cancellation.signal,
+        );
+      }
 
       if (
         ['provider_error', 'browser_error', 'timeout'].includes(

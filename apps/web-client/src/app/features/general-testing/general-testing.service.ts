@@ -33,6 +33,13 @@ export class GeneralTestingApi {
     return this.workspaces.request<GeneralTask[]>('GET', `/workspaces/${id}/general-tests`);
   }
 
+  runNow(id: string, environmentId: string, instructions: string) {
+    return this.workspaces.request<GeneralTask>('POST', `/workspaces/${id}/general-tests`, {
+      environmentId,
+      instructions,
+    });
+  }
+
   detail(id: string, taskId: string) {
     return this.workspaces.request<GeneralTestDetail>(
       'GET',

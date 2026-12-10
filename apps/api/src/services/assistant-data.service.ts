@@ -6,6 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {ASSISTANT_TOOL, ASSISTANT_TOOL_SCHEMAS} from '../ai/assistant-tools';
 import {AssistantSource, AssistantToolOutput} from '../ai/assistant-types';
 import {IAM_ACTION} from '../authorization';
+import {RunStatus} from '../models/execution/run.model';
 import {
   EnvironmentRepository,
   EnvironmentKnowledgeRepository,
@@ -58,6 +59,7 @@ export class AssistantDataService {
       environmentId?: string;
       days?: number;
       query?: string;
+      status?: RunStatus;
       limit?: number;
       runId?: string;
       beforeSequence?: number;
@@ -161,6 +163,7 @@ export class AssistantDataService {
           FROM execution.run r LEFT JOIN execution.task t ON t.id=r.task_id LEFT JOIN execution.run_result rr ON rr.run_id=r.id
           WHERE r.workspace_id=$1 AND r.created_at >= $2 AND ($3::uuid IS NULL OR r.environment_id=$3) AND ($4='' OR COALESCE(t.issue_title,r.agent_input->>'prompt',r.script_name) ILIKE $5 OR r.id::text=$4)
           AND ($7::timestamptz IS NULL OR r.created_at < $7::timestamptz)
+          AND ($8::text IS NULL OR r.status=$8::text)
           ORDER BY r.created_at DESC,r.id DESC LIMIT $6`,
           [
             workspaceId,
@@ -170,6 +173,7 @@ export class AssistantDataService {
             `%${input.query}%`,
             input.limit,
             window ? new Date(window.until) : null,
+            input.status ?? null,
           ],
         )) as {id: string; title: string; [key: string]: unknown}[];
         const sources = rows.map(row =>
@@ -179,6 +183,7 @@ export class AssistantDataService {
           data: {
             since,
             limit: input.limit,
+            ...(input.status ? {status: input.status} : {}),
             items: sources.map(source => ({
               sourceId: source.id,
               ...source.data,

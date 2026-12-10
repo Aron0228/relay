@@ -6,6 +6,122 @@ import { WorkspaceService } from './workspace.service';
 import { WorkspaceManager } from './components/workspace-manager';
 import { EnvironmentKnowledge } from './components/environment-knowledge';
 import { SessionService } from '../auth/session.service';
+import { GeneralTestingApi } from '../general-testing/general-testing.service';
+import { GeneralTestingPage } from '../general-testing/general-testing';
+
+it('starts a general test from the testing settings without a schedule', async () => {
+  const task = {
+    id: 'test-1',
+    issueTitle: 'General test · Shop',
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  };
+  const runNow = vi.fn().mockResolvedValue(task);
+  const list = vi.fn().mockResolvedValueOnce([]).mockResolvedValue([task]);
+  TestBed.configureTestingModule({
+    providers: [
+      provideHttpClient(),
+      provideRouter([]),
+      {
+        provide: GeneralTestingApi,
+        useValue: {
+          schedules: vi.fn().mockResolvedValue([]),
+          list,
+          runNow,
+        },
+      },
+    ],
+  });
+  const workspaces = TestBed.inject(WorkspaceService);
+  workspaces.active.set({ id: 'candy', name: 'Candy Kingdom', role: 'member' });
+  vi.spyOn(workspaces, 'environments').mockResolvedValue([
+    { id: 'shop', name: 'Shop', baseUrl: 'https://example.com/', repositoryId: 'repository' },
+    { id: 'preview', name: 'Preview', repositoryId: 'repository' },
+  ]);
+
+  const dialog = HTMLDialogElement.prototype;
+  const descriptor = Object.getOwnPropertyDescriptor(dialog, 'showModal');
+  Object.defineProperty(dialog, 'showModal', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.open = true;
+    },
+  });
+  const fixture = TestBed.createComponent(GeneralTestingPage);
+  try {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const run = Array.from(page.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Run now',
+    )!;
+    run.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const select = page.querySelector<HTMLSelectElement>('.run-form select')!;
+    expect(Array.from(select.options).map((option) => option.value)).toEqual(['', 'shop']);
+    select.value = 'shop';
+    page.querySelector<HTMLFormElement>('.run-form')!.requestSubmit();
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(runNow).toHaveBeenCalledExactlyOnceWith('candy', 'shop', '');
+      expect(page.querySelector('.run-form')).toBeNull();
+      const card = page.querySelector('.row.test');
+      expect(card?.textContent).toContain(task.issueTitle);
+      expect(card?.matches('button, a, [role=button], [tabindex]')).toBe(false);
+    });
+  } finally {
+    fixture.destroy();
+    if (descriptor) Object.defineProperty(dialog, 'showModal', descriptor);
+    else Reflect.deleteProperty(dialog, 'showModal');
+  }
+});
+
+it('copies a fresh workspace knowledge snapshot as formatted JSON', async () => {
+  TestBed.configureTestingModule({
+    providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+  });
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+
+  try {
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(EnvironmentKnowledge);
+    fixture.componentRef.setInput('workspaceId', 'candy');
+    fixture.componentRef.setInput('environments', []);
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    const button = page.querySelector<HTMLButtonElement>('app-action-row button')!;
+    const snapshot = {
+      workspace: { id: 'candy' },
+      facts: [{ title: 'Candy Shop' }],
+      patches: [],
+      verifications: [],
+    };
+
+    button.click();
+    const request = http.expectOne({ method: 'GET', url: '/api/workspaces/candy/knowledge' });
+    fixture.detectChanges();
+    expect(button.disabled).toBe(true);
+    request.flush(snapshot);
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(writeText).toHaveBeenCalledWith(JSON.stringify(snapshot, null, 2));
+      expect(page.querySelector('[role=status]')?.textContent).toContain('JSON copied');
+    });
+    http.verify();
+  } finally {
+    if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
+});
 
 it('clears workspace knowledge only after an administrator confirms', async () => {
   TestBed.configureTestingModule({

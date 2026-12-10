@@ -9,7 +9,7 @@ import {
 import {IAM_ACTION} from '../authorization';
 import {IamAuthorizationService} from './iam-authorization.service';
 import {nextScheduleDate} from './test-schedule.service';
-import {generalTestLimits} from '../ai/general-testing';
+import {GeneralTestingService} from './general-testing.service';
 import {
   WORKER_SERVICE_OPTIONS_BINDING_KEY,
   WorkerServiceOptions,
@@ -32,6 +32,7 @@ export class GeneralTestSchedulerService {
     private repositories: GithubRepositoryRepository,
     @service(IamAuthorizationService)
     private authorization: IamAuthorizationService,
+    @service(GeneralTestingService) private testing: GeneralTestingService,
     @inject(WORKER_SERVICE_OPTIONS_BINDING_KEY, {optional: true})
     private options: WorkerServiceOptions = {},
   ) {}
@@ -151,9 +152,8 @@ export class GeneralTestSchedulerService {
           options,
         );
         if (!active)
-          await this.tasks.create(
+          await this.testing.enqueue(
             {
-              kind: 'general_testing',
               workspaceId: schedule.workspaceId,
               environmentId: environment.id,
               repositoryId: connected.id,
@@ -163,16 +163,8 @@ export class GeneralTestSchedulerService {
               targetUrl: environment.baseUrl,
               issueTitle: schedule.name,
               issueBody: schedule.instructions,
-              status: 'pending',
-              feedbackStatus: 'sent',
-              generalState: {
-                phase: 'planning',
-                limits: generalTestLimits(),
-                processedRuns: [],
-                reservedTokens: 0,
-              },
             },
-            options,
+            transaction,
           );
       } catch (failure) {
         error = (failure as Error).message;

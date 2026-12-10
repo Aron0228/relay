@@ -42,7 +42,7 @@ function setup(replies: ChatMessage[]) {
     sources: [source],
   }));
   const trace = vi.fn(async () => {});
-  const run = () =>
+  const run = (explorationDeadline?: AbortSignal) =>
     answerWithAssistant(
       {model: 'foo', complete},
       'bar',
@@ -50,19 +50,21 @@ function setup(replies: ChatMessage[]) {
       execute,
       trace,
       new AbortController().signal,
+      undefined,
+      undefined,
+      explorationDeadline,
     );
   return {run, complete, execute, trace};
 }
 
 describe('Restricted Assistant tool loop', () => {
   it('summarizes observations with the same provider and includes the summary cost in metrics', async () => {
-    vi.stubEnv('AI_COMPACT_THRESHOLD_CHARACTERS', '4000');
-    vi.stubEnv('AI_COMPACT_KEEP_TURNS', '1');
+    vi.stubEnv('AI_ASSISTANT_MAX_CONTEXT_CHARACTERS', '30000');
     const {run, complete, execute} = setup([]);
     let turn = 0;
     complete.mockImplementation(async (messages, _tools, _signal, required) => {
       if (required === 'summarizeContext') return compactionReply();
-      if (++turn <= 2) return call('searchRuns', {query: `foo${turn}`});
+      if (++turn <= 3) return call('searchRuns', {query: `foo${turn}`});
       expect(messages[2].content).toContain('AI summary');
       expect(messages[2].content).toContain(source.id);
       return finish([source.id]);
@@ -74,9 +76,92 @@ describe('Restricted Assistant tool loop', () => {
 
     const result = await run();
     expect(result.metrics.compactions).toBe(1);
-    expect(result.metrics.tokenUsage?.totalTokens).toBe(480);
-    expect(result.metrics.tokenUsage?.reportedRequests).toBe(4);
-    expect(complete).toHaveBeenCalledTimes(4);
+    expect(result.metrics.tokenUsage?.totalTokens).toBe(600);
+    expect(result.metrics.tokenUsage?.reportedRequests).toBe(5);
+    expect(complete).toHaveBeenCalledTimes(5);
+  });
+
+  it('can finish with citations after thirteen evidence lookups exceed the old context ceiling', async () => {
+    vi.stubEnv('AI_ASSISTANT_MAX_CONTEXT_CHARACTERS', '240000');
+    vi.stubEnv('AI_ASSISTANT_MAX_TOKENS', '1000000');
+    vi.stubEnv('AI_ASSISTANT_MAX_TOOL_CALLS', '24');
+    vi.stubEnv('AI_ASSISTANT_MAX_OUTPUT_TOKENS', '8192');
+    const {run, complete, execute} = setup([]);
+    let lookups = 0;
+    complete.mockImplementation(
+      async (messages, _tools, _signal, required, maxOutputTokens) => {
+        expect(required).toBeUndefined();
+        expect(maxOutputTokens).toBe(8192);
+        if (lookups === 13) {
+          expect(JSON.stringify(messages).length).toBeGreaterThan(80000);
+          return finish([source.id]);
+        }
+
+        const batch = Array.from({length: lookups === 0 ? 4 : 3}, () => {
+          const response = call('searchRuns', {query: `run-${++lookups}`});
+          return {...response.tool_calls![0], id: `lookup-${lookups}`};
+        });
+        return {...call('searchRuns', {}), tool_calls: batch};
+      },
+    );
+    execute.mockResolvedValue({
+      data: {sourceId: source.id, text: 'observed '.repeat(875)},
+      sources: [source],
+    });
+
+    expect((await run()).sources).toEqual([source]);
+    expect(execute).toHaveBeenCalledTimes(13);
+  });
+
+  it('cuts off oversized lookup batches and still requests a cited finish', async () => {
+    vi.stubEnv('AI_ASSISTANT_MAX_TOOL_CALLS', '2');
+    const batch = call('searchRuns', {status: 'failed'});
+    batch.tool_calls!.push(
+      {...call('getRun', {runId: 'first'}).tool_calls![0], id: 'second'},
+      {...call('getRunEvents', {runId: 'first'}).tool_calls![0], id: 'third'},
+    );
+    const {run, complete, execute} = setup([batch]);
+    complete.mockImplementationOnce(
+      async (messages, tools, _signal, required) => {
+        expect(required).toBe('finish');
+        expect(tools.map(tool => tool.function.name)).toEqual(['finish']);
+        expect(messages.at(-3)?.tool_calls?.map(item => item.id)).toEqual([
+          'foo',
+          'second',
+        ]);
+        expect(messages.slice(-2).map(item => item.tool_call_id)).toEqual([
+          'foo',
+          'second',
+        ]);
+        return finish([source.id]);
+      },
+    );
+
+    expect((await run()).sources).toEqual([source]);
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('switches from a timed-out lookup request to a finish request with the collected evidence', async () => {
+    const deadline = new AbortController();
+    const {run, complete, execute} = setup([
+      call('searchRuns', {status: 'failed'}),
+    ]);
+    complete
+      .mockImplementationOnce(async (_messages, _tools, signal, required) => {
+        expect(required).toBeUndefined();
+        deadline.abort(new DOMException('Exploration ended', 'TimeoutError'));
+        signal?.throwIfAborted();
+        throw new Error('Expected the exploration request to be aborted');
+      })
+      .mockImplementationOnce(async (messages, _tools, signal, required) => {
+        expect(signal?.aborted).toBe(false);
+        expect(required).toBe('finish');
+        expect(messages.at(-1)?.content).toContain(source.id);
+        return finish([source.id]);
+      });
+
+    expect((await run(deadline.signal)).sources).toEqual([source]);
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it('blocks arbitrary tools before execution and rejects invented citations', async () => {

@@ -112,7 +112,30 @@ describe('Agent context compaction', () => {
     expect(await context.compact(messages, request(), 100, 1)).toBeUndefined();
     expect(messages).toEqual(original);
   });
-  it('does not replace observations when the summary is invalid, but accounts for its usage', async () => {
+  it('retries a truncated tool response with a shorter summary request', async () => {
+    const messages = history();
+    const config = request();
+    const valid = compactionReply();
+    const call = valid.tool_calls![0];
+    config.provider.complete.mockResolvedValueOnce({
+      ...valid,
+      tool_calls: [
+        {
+          ...call,
+          function: {...call.function, arguments: '{"summary":"Incomplete'},
+        },
+      ],
+    });
+
+    expect(await new AgentContext().compact(messages, config, 15000, 2)).toBeDefined();
+    expect(config.provider.complete).toHaveBeenCalledTimes(2);
+    const [first, retry] = config.provider.complete.mock.calls;
+    expect(retry[0][0].content).toContain('The previous summary was incomplete');
+    expect(retry[0][1].content).toBe(first[0][1].content);
+    expect(config.recordUsage).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps observations if both summary attempts are invalid and accounts for both', async () => {
     const messages = history();
     const original = structuredClone(messages);
     const config = request();
@@ -124,12 +147,13 @@ describe('Agent context compaction', () => {
 
     await expect(
       new AgentContext().compact(messages, config, 15000, 2),
-    ).rejects.toThrow();
+    ).resolves.toBeUndefined();
     expect(messages).toEqual(original);
     expect(config.recordUsage).toHaveBeenCalledWith(
       compactionReply().usage,
       120,
     );
+    expect(config.recordUsage).toHaveBeenCalledTimes(2);
     const input = config.provider.complete.mock.calls[0][0] as ChatMessage[];
     expect(input[1].content).toContain('bar-0');
   });

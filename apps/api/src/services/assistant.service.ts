@@ -399,6 +399,7 @@ export class AssistantService {
           );
           if (!updated.count) cancellation.abort();
         },
+        AbortSignal.timeout(Math.floor(timeoutMs / 2)),
       );
       const completion = await this.conversations.beginTransaction(
         IsolationLevel.READ_COMMITTED,

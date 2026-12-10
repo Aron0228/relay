@@ -1,3 +1,4 @@
+import {GENERAL_PLAN_PROMPT_VERSION} from '../ai/general-testing';
 import {IAM_ACTION, IAM_RESOURCE_TYPE} from '../authorization/types';
 import {IamAuthorizationService} from './iam-authorization.service';
 import {EnvironmentKnowledgeService} from './environment-knowledge.service';
@@ -985,13 +986,19 @@ export class WorkerService {
         );
         exampleUrl = target.targetUrl;
         if (
-          (run.agentInput?.verification || run.agentInput?.fixVerification) &&
+          (run.agentInput?.verification ||
+            run.agentInput?.fixVerification ||
+            run.agentInput?.generalPlanning ||
+            run.agentInput?.generalTesting) &&
           new URL(run.agentInput.targetUrl).toString() !==
             new URL(target.targetUrl).toString()
         ) {
           await this.finish(run.id, {
             status: RUN_STATUS.Cancelled,
-            error: 'The target environment URL changed before verification',
+            error:
+              run.agentInput.verification || run.agentInput.fixVerification
+                ? 'The target environment URL changed before verification'
+                : 'The target environment URL changed before the general test run',
           });
           return;
         }
@@ -1307,7 +1314,9 @@ export class WorkerService {
             turns: 0,
             toolCalls: 0,
             model: process.env.AI_MODEL ?? 'qwen3:8b',
-            promptVersion: agentPrompt(run.agentInput).promptVersion,
+            promptVersion: run.agentInput.generalPlanning
+              ? GENERAL_PLAN_PROMPT_VERSION
+              : agentPrompt(run.agentInput).promptVersion,
           };
 
           if (result.status !== RUN_STATUS.Completed) {

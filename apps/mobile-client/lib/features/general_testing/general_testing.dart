@@ -5,11 +5,7 @@ import 'package:flutter/material.dart';
 import '../../session_service.dart';
 import '../workspace/workspace_api.dart';
 import '../workspace/workspace_side_panel.dart';
-import '../execution/run_detail.dart';
-import '../execution/run_status.dart';
-import '../execution/run_metrics.dart';
 import 'test_schedule_form.dart';
-import 'issue_candidate_card.dart';
 
 class GeneralTesting extends StatefulWidget {
   const GeneralTesting({
@@ -29,7 +25,6 @@ class GeneralTesting extends StatefulWidget {
 class _GeneralTestingState extends State<GeneralTesting> {
   late final _api = WorkspaceApi(widget.sessions);
   List<Map<String, dynamic>> _schedules = [], _tasks = [], _environments = [];
-  Map<String, dynamic>? _detail;
   String? _error;
   Timer? _timer;
   bool _busy = false;
@@ -54,19 +49,11 @@ class _GeneralTestingState extends State<GeneralTesting> {
       final schedules = await _api.list('$_path/test-schedules');
       final tasks = await _api.list('$_path/general-tests');
       final environments = await _api.list('$_path/environments');
-      final detail = _detail == null
-          ? null
-          : await _api.request(
-                  'GET',
-                  '$_path/general-tests/${_detail!['task']['id']}',
-                )
-                as Map<String, dynamic>;
       if (mounted) {
         setState(() {
           _schedules = schedules;
           _tasks = tasks;
           _environments = environments;
-          _detail = detail;
           _error = null;
         });
       }
@@ -95,17 +82,6 @@ class _GeneralTestingState extends State<GeneralTesting> {
     if (mounted) await _load();
   }
 
-  Future<void> _open(String id) async {
-    try {
-      final detail =
-          await _api.request('GET', '$_path/general-tests/$id')
-              as Map<String, dynamic>;
-      if (mounted) setState(() => _detail = detail);
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    }
-  }
-
   Future<void> _action(String method, String path) async {
     setState(() => _busy = true);
     try {
@@ -116,18 +92,6 @@ class _GeneralTestingState extends State<GeneralTesting> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  void _run(Map<String, dynamic> run) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => RunDetailPage(
-          sessions: widget.sessions,
-          id: run['id'] as String,
-          liveView: run['status'] == 'running',
-        ),
-      ),
-    );
   }
 
   Widget _entry(Widget content) => widget.mobile
@@ -161,9 +125,6 @@ class _GeneralTestingState extends State<GeneralTesting> {
 
   @override
   Widget build(BuildContext context) {
-    final detail = _detail;
-    final task = detail?['task'] as Map<String, dynamic>?;
-    final metrics = detail?['metrics'] as Map<String, dynamic>?;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -236,10 +197,7 @@ class _GeneralTestingState extends State<GeneralTesting> {
                           'Timezone',
                           schedule['timezone'] as String,
                         ),
-                        _scheduleDetail(
-                          'Cron',
-                          schedule['cron'] as String,
-                        ),
+                        _scheduleDetail('Cron', schedule['cron'] as String),
                       ],
                     ),
                     const SizedBox(height: 6),
@@ -327,77 +285,8 @@ class _GeneralTestingState extends State<GeneralTesting> {
                   : Text(
                       '${item['generalState']?['phase']} · ${item['outcome'] ?? item['status']}',
                     ),
-              onTap: () => _open(item['id'] as String),
             ),
           ),
-        if (task != null && detail != null && metrics != null) ...[
-          const SizedBox(height: 32),
-          Text(
-            task['issueTitle'] as String,
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            task['result']?['summary'] as String? ??
-                task['generalState']?['summary'] as String? ??
-                'Planning test areas.',
-          ),
-          const SizedBox(height: 20),
-          RunMetrics(
-            failedToolCalls: metrics['failedToolCalls'] as num,
-            totalTokens: (metrics['reportedRequests'] as num) > 0
-                ? metrics['totalTokens'] as num
-                : null,
-            inputTokens: metrics['inputTokens'] as num,
-            outputTokens: metrics['outputTokens'] as num,
-            partial: (metrics['unreportedRequests'] as num) > 0,
-            toolCalls: metrics['toolCalls'] as num,
-            elapsedSeconds: metrics['elapsedSeconds'] as num,
-          ),
-          if ((metrics['unreportedRequests'] as num) > 0)
-            const Text(
-              'Some requests did not report token usage; totals are incomplete.',
-            ),
-          if (task['endedAt'] == null)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton(
-                onPressed: _busy
-                    ? null
-                    : () => _action(
-                        'POST',
-                        '$_path/general-tests/${task['id']}/cancel',
-                      ),
-                child: const Text('Stop test'),
-              ),
-            ),
-          const SizedBox(height: 20),
-          for (final run in detail['runs'] as List)
-            Card(
-              child: ListTile(
-                title: Text(run['title'] as String),
-                subtitle: Text(run['stage'] as String),
-                trailing: RunStatusBadge(status: run['status'] as String),
-                onTap: () => _run(run as Map<String, dynamic>),
-              ),
-            ),
-          const SizedBox(height: 20),
-          for (final candidate in detail['candidates'] as List)
-            IssueCandidateCard(
-              key: ValueKey(candidate['id']),
-              candidate: candidate as Map<String, dynamic>,
-              api: _api,
-              sessions: widget.sessions,
-              workspaceId: widget.workspaceId,
-              taskId: task['id'] as String,
-              admin: widget.admin,
-              complete:
-                  task['endedAt'] != null && task['status'] != 'cancelled',
-              onChanged: _load,
-            ),
-          if ((detail['candidates'] as List).isEmpty)
-            const Text('No issue candidates recorded.'),
-        ],
       ],
     );
   }

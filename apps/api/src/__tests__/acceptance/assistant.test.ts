@@ -332,6 +332,14 @@ describe('Workspace Assistant (acceptance)', () => {
     const found = await data.execute(workspaceId, finnId, 'searchRuns', {});
     expect(found.sources.map(source => source.data.id)).toEqual([runId]);
     expect(JSON.stringify(found)).not.toContain('a'.repeat(64));
+    const completed = await data.execute(workspaceId, finnId, 'searchRuns', {
+      status: 'completed',
+    });
+    expect(completed.sources.map(source => source.data.id)).toEqual([runId]);
+    const failed = await data.execute(workspaceId, finnId, 'searchRuns', {
+      status: 'failed',
+    });
+    expect(failed.sources).toEqual([]);
     expect(
       (await data.execute(workspaceId, finnId, 'getRunEvents', {runId}))
         .sources,

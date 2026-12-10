@@ -140,13 +140,18 @@ it('cancels during retry backoff without sending another request', async () => {
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
-it('retains provider-reported token usage', async () => {
+it('retains provider-reported usage and output truncation', async () => {
   vi.stubGlobal(
     'fetch',
     vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
-          choices: [{message: {role: 'assistant', content: 'BMO is ready'}}],
+          choices: [
+            {
+              finish_reason: 'length',
+              message: {role: 'assistant', content: 'BMO is ready'},
+            },
+          ],
           usage: {prompt_tokens: 120, completion_tokens: 30, total_tokens: 150},
         }),
       ),
@@ -159,6 +164,7 @@ it('retains provider-reported token usage', async () => {
     new AbortController().signal,
   );
 
+  expect(response.finishReason).toBe('length');
   expect(response.usage).toEqual({
     inputTokens: 120,
     outputTokens: 30,

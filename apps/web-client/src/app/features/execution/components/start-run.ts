@@ -8,11 +8,10 @@ import {
   input,
   output,
   signal,
-  OnInit,
   viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { WorkspaceService, Environment } from '../../workspace/workspace.service';
 import { Router } from '@angular/router';
@@ -50,7 +49,13 @@ declare const API_BASE_URL: string;
           </label>
           <label
             >Environment<app-select-field
-              ><select name="environment" [(ngModel)]="environmentId" [disabled]="busy()" required>
+              ><select
+                name="environment"
+                [(ngModel)]="environmentId"
+                [disabled]="busy() || loadingEnvironments()"
+                required
+              >
+                <option value="" disabled>Choose an environment</option>
                 @for (environment of environments(); track environment.id) {
                   <option [value]="environment.id">{{ environment.name }}</option>
                 }
@@ -80,7 +85,10 @@ declare const API_BASE_URL: string;
             <p role="alert">{{ error() }}</p>
           }
         </div>
-        <button type="submit" [disabled]="busy() || !prompt.trim() || !environmentId">
+        <button
+          type="submit"
+          [disabled]="busy() || loadingEnvironments() || !prompt.trim() || !selectedTarget()"
+        >
           {{ busy() ? 'Queuing…' : 'Start test' }}
         </button>
       </form>
@@ -219,13 +227,15 @@ declare const API_BASE_URL: string;
     }
   `,
 })
-export class StartRun implements OnInit {
+export class StartRun {
   readonly capacity = input<WorkerAvailability | null>(null);
 
-  protected readonly loadingEnvironments = signal(true);
+  protected readonly loadingEnvironments = signal(false);
 
   private readonly dialog = viewChild('dialog', { read: ElementRef<HTMLDialogElement> });
   private readonly workspaces = inject(WorkspaceService);
+  private loadedWorkspaceId?: string;
+  private environmentLoad = 0;
 
   protected readonly environments = signal<Environment[]>([]);
 
@@ -243,17 +253,35 @@ export class StartRun implements OnInit {
     });
   }
 
-  async ngOnInit() {
-    try {
-      const environments = (await this.workspaces.environments()).filter((item) => item.baseUrl);
+  private async loadEnvironments() {
+    const workspaceId = this.workspaces.active()?.id;
+    const load = ++this.environmentLoad;
+    if (workspaceId !== this.loadedWorkspaceId) {
+      this.environments.set([]);
+      this.environmentId = '';
+    }
 
+    this.error.set('');
+    this.loadingEnvironments.set(true);
+
+    try {
+      const environments = workspaceId
+        ? (await this.workspaces.environments()).filter((item) => item.baseUrl)
+        : [];
+      if (load !== this.environmentLoad || workspaceId !== this.workspaces.active()?.id) return;
+
+      this.loadedWorkspaceId = workspaceId;
       this.environments.set(environments);
 
-      this.environmentId = environments[0]?.id ?? '';
+      if (!environments.some((item) => item.id === this.environmentId))
+        this.environmentId = environments.length === 1 ? environments[0].id : '';
     } catch {
-      this.error.set('Configure an environment in Workspace Settings first.');
+      if (load !== this.environmentLoad) return;
+      this.environments.set([]);
+      this.environmentId = '';
+      this.error.set('Could not load environments. Reopen New run to try again.');
     } finally {
-      this.loadingEnvironments.set(false);
+      if (load === this.environmentLoad) this.loadingEnvironments.set(false);
     }
   }
   private readonly http = inject(HttpClient);
@@ -284,6 +312,7 @@ export class StartRun implements OnInit {
 
   protected open() {
     this.dialog()?.nativeElement.showModal();
+    void this.loadEnvironments();
 
     this.fitViewport();
   }
@@ -304,8 +333,17 @@ export class StartRun implements OnInit {
 
   protected async start() {
     const workspaceId = this.workspaces.active()?.id;
+    const targetUrl = this.selectedTarget();
 
-    if (this.busy() || !this.prompt.trim() || !this.environmentId || !workspaceId) return;
+    if (
+      this.busy() ||
+      this.loadingEnvironments() ||
+      !this.prompt.trim() ||
+      !targetUrl ||
+      !workspaceId ||
+      workspaceId !== this.loadedWorkspaceId
+    )
+      return;
 
     this.busy.set(true);
     this.error.set('');
@@ -318,6 +356,7 @@ export class StartRun implements OnInit {
             prompt: this.prompt,
             workspaceId,
             environmentId: this.environmentId,
+            targetUrl,
           },
           { withCredentials: true },
         ),
@@ -328,8 +367,12 @@ export class StartRun implements OnInit {
       this.created.emit();
 
       await this.router.navigate(['/workers', run.id]);
-    } catch {
-      this.error.set('Could not start the test. Check the approved target URL and try again.');
+    } catch (error) {
+      this.error.set(
+        error instanceof HttpErrorResponse && [400, 404, 422].includes(error.status)
+          ? 'Could not use that target. Reopen New run to refresh the environments.'
+          : 'Could not start the test. Try again.',
+      );
     } finally {
       this.busy.set(false);
     }

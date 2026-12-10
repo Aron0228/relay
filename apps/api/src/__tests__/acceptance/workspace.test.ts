@@ -124,7 +124,7 @@ describe('Workspace access and lifecycle', () => {
       .expect(422);
   });
 
-  it('lets admins clear all workspace knowledge, including history for deleted environments', async () => {
+  it('exports current knowledge and lets admins clear it together with deleted history', async () => {
     const workspace = await create();
     const other = await create();
     await members.create({
@@ -134,9 +134,9 @@ describe('Workspace access and lifecycle', () => {
     });
     const runs = await app.get<RunRepository>('repositories.RunRepository');
 
-    async function seed(workspaceId: string) {
+    async function seed(workspaceId: string, name: string) {
       const environment = await service.saveEnvironment(workspaceId, finn.id, {
-        name: 'Preview',
+        name,
         baseUrl: 'https://example.com/',
       });
       const run = await runs.create({
@@ -183,9 +183,35 @@ describe('Workspace access and lifecycle', () => {
     const admin = `Bearer ${finnToken}`;
 
     try {
-      const target = await seed(workspace.id);
-      const retained = await seed(other.id);
-      await service.removeEnvironment(workspace.id, finn.id, target.environment.id);
+      const target = await seed(workspace.id, 'Active');
+      const archived = await seed(workspace.id, 'Archived');
+      const retired = await seed(workspace.id, 'Retired fact');
+      const retained = await seed(other.id, 'Other workspace');
+      await service.removeEnvironment(workspace.id, finn.id, archived.environment.id);
+      await workspaces.execute(
+        "UPDATE knowledge.environment_knowledge SET verification_status = 'retired' WHERE environment_id = $1",
+        [retired.environment.id],
+      );
+      await client.get(url).expect(401);
+      await client.get(url).set('Authorization', `Bearer ${iceToken}`).expect(404);
+      const exported = await client
+        .get(url)
+        .set('Authorization', `Bearer ${jakeToken}`)
+        .expect('Cache-Control', 'no-store')
+        .expect(200);
+      expect(exported.body).toMatchObject({
+        workspace: {id: workspace.id, name: workspace.name},
+        environments: [
+          {id: target.environment.id, deletedAt: null},
+          {id: retired.environment.id, deletedAt: null},
+        ],
+        facts: [{content: 'Use the login form'}],
+        patches: [{status: 'accepted'}],
+        verifications: [{result: 'confirmed'}],
+      });
+      expect(exported.body.facts[0]).toHaveProperty('environment_id', target.environment.id);
+      expect(exported.body.patches[0]).toHaveProperty('environment_id', target.environment.id);
+      expect(exported.body.verifications[0]).toHaveProperty('run_id', target.run.id);
       await client.delete(url).expect(401);
       await client
         .delete(url)
@@ -194,15 +220,18 @@ describe('Workspace access and lifecycle', () => {
       await client.delete(url).set('Authorization', admin).expect(204);
       await client.delete(url).set('Authorization', admin).expect(204);
 
+      const empty = await client.get(url).set('Authorization', admin).expect(200);
+      expect(empty.body).toMatchObject({facts: [], patches: [], verifications: []});
+
       expect(
         await workspaces.execute(
           `SELECT
-           (SELECT count(*)::int FROM knowledge.environment_knowledge WHERE source_run_id = $1) AS facts,
-           (SELECT count(*)::int FROM knowledge.knowledge_patch WHERE source_run_id = $1) AS patches,
-           (SELECT count(*)::int FROM knowledge.knowledge_verification WHERE run_id = $1) AS verifications,
-           (SELECT count(*)::int FROM knowledge.run_patch WHERE run_id = $1) AS "patchSnapshots",
-           (SELECT count(*)::int FROM knowledge.run_knowledge WHERE run_id = $1) AS "factSnapshots"`,
-          [target.run.id],
+           (SELECT count(*)::int FROM knowledge.environment_knowledge WHERE source_run_id = ANY($1::uuid[])) AS facts,
+           (SELECT count(*)::int FROM knowledge.knowledge_patch WHERE source_run_id = ANY($1::uuid[])) AS patches,
+           (SELECT count(*)::int FROM knowledge.knowledge_verification WHERE run_id = ANY($1::uuid[])) AS verifications,
+           (SELECT count(*)::int FROM knowledge.run_patch WHERE run_id = ANY($1::uuid[])) AS "patchSnapshots",
+           (SELECT count(*)::int FROM knowledge.run_knowledge WHERE run_id = ANY($1::uuid[])) AS "factSnapshots"`,
+          [[target.run.id, archived.run.id, retired.run.id]],
         ),
       ).toEqual([
         {facts: 0, patches: 0, verifications: 0, patchSnapshots: 0, factSnapshots: 0},

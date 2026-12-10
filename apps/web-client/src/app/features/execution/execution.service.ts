@@ -79,6 +79,8 @@ export class ExecutionService {
       'agent.tool_completed',
       'agent.tool_failed',
       'agent.completed',
+      'planner.surface',
+      'planner.surface_unavailable',
       'run.completed',
       'run.failed',
       'run.cancelled',

@@ -575,7 +575,8 @@ export class RunDetail implements OnInit {
     if (!url) return '';
 
     try {
-      return new URL(url).host || url;
+      const {host, pathname} = new URL(url);
+      return host ? host + (pathname === '/' ? '' : pathname) : url;
     } catch {
       return url;
     }

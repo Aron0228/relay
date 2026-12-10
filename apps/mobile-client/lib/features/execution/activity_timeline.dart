@@ -128,6 +128,8 @@ class _ActivityTimelineState extends State<ActivityTimeline> {
             'agent.activity',
             'agent.summary',
             'agent.knowledge_verification',
+            'planner.surface',
+            'planner.surface_unavailable',
           ].contains(type);
     }).toList();
     final failed = entries.where(
@@ -371,14 +373,19 @@ class _ActivityMessage extends StatelessWidget {
   Widget build(BuildContext context) {
     final payload = event.payload;
     final patch = event.type == 'agent.knowledge_verification';
+    final inspection = switch (event.type) {
+      'planner.surface' => 'Page inspected',
+      'planner.surface_unavailable' => 'Page inspection failed',
+      _ => null,
+    };
     final message =
         event.type == 'agent.summary' || payload['kind'] == 'message';
     final title = patch
         ? 'Knowledge patch · ${payload['result']}'
-        : message
-        ? 'Relay'
-        : 'Observation';
-    final text = (payload[patch ? 'reason' : 'text'] ?? '').toString();
+        : inspection ?? (message ? 'Relay' : 'Observation');
+    final text =
+        (payload[inspection != null ? 'path' : (patch ? 'reason' : 'text')] ?? '')
+            .toString();
     final date = _date(event);
     final longMessage =
         !patch &&

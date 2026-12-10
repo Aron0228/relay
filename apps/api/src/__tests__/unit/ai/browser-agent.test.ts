@@ -3,6 +3,7 @@ import {compactionReply} from './compaction-fixture';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {BrowserAgent} from '../../../ai/browser-agent';
 import {BrowserTools} from '../../../ai/browser-tools';
+import {contextCharacters, requestInputEstimate} from '../../../ai/message-size';
 import {AiProvider, ChatMessage} from '../../../ai/types';
 import {PlaywrightInterface} from '../../../workers/playwright.interface';
 
@@ -64,6 +65,84 @@ describe('Browser agent', () => {
     );
   });
 
+  it('starts on the assigned discovery route and can propose knowledge before a later failure', async () => {
+    const {browser, complete, emit} = fixture();
+    const targetUrl = 'https://example.com/';
+    const currentUrl = 'https://example.com/catalog';
+    vi.mocked(browser.observe).mockResolvedValue(
+      `URL: ${currentUrl}\n- searchbox "Search catalog"`,
+    );
+    const knowledge = vi.fn().mockResolvedValue({status: 'pending'});
+    complete
+      .mockImplementationOnce(async messages => {
+        expect(
+          messages.some(message =>
+            message.content?.includes('Knowledge checkpoint'),
+          ),
+        ).toBe(true);
+        const observation = emit.mock.calls.find(
+          ([event]) => event === 'agent.evidence',
+        );
+        return call('proposeEnvironmentKnowledge', {
+          type: 'navigation',
+          title: 'Catalog search',
+          content: 'The catalog has a Search catalog field.',
+          confidence: 0.9,
+          reason: 'Visible in the catalog snapshot',
+          sourceEventIds: [observation?.[1].sourceEventId],
+        });
+      })
+      .mockRejectedValueOnce(new Error('Provider unavailable'));
+    const agent = new BrowserAgent(
+      {model: 'bmo', complete},
+      browser,
+      emit,
+      knowledge,
+    );
+    const result = await agent.run(
+      {
+        targetUrl,
+        prompt: 'Check the catalog search',
+        generalTesting: {
+          path: '/catalog',
+          title: 'Catalog',
+          features: [{path: '/catalog', label: 'Search catalog'}],
+        },
+        reproduction: {
+          issue: {
+            id: 'task',
+            number: 0,
+            url: targetUrl,
+            title: 'Catalog',
+            body: 'Check filters',
+          },
+          environment: {id: 'environment', name: 'Test', baseUrl: targetUrl},
+          expectedBehavior: null,
+          reportedBehavior: null,
+        },
+      },
+      new AbortController().signal,
+    );
+
+    expect(browser.navigate).toHaveBeenCalledWith(currentUrl);
+    expect(knowledge).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'search',
+        input: expect.objectContaining({currentUrl}),
+      }),
+    );
+    expect(knowledge).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'patch',
+        input: expect.objectContaining({
+          title: 'Catalog search',
+          sourceEventIds: [expect.any(String)],
+        }),
+      }),
+    );
+    expect(result.stopReason).toBe('provider_error');
+  });
+
   it('compacts older snapshots during execution using model memory and charging its reported tokens', async () => {
     vi.stubEnv('AI_COMPACT_THRESHOLD_CHARACTERS', '12000');
     vi.stubEnv('AI_COMPACT_KEEP_TURNS', '1');
@@ -114,6 +193,92 @@ describe('Browser agent', () => {
     ]);
     expect(complete.mock.calls[1][3]).toBe('finish');
     expect(result.tokenUsage?.unreportedRequests).toBe(1);
+  });
+
+  it('continues browsing when a batch of tool observations crosses the context limit', async () => {
+    vi.stubEnv('AI_MAX_CONTEXT_CHARACTERS', '80000');
+    vi.stubEnv('AI_MAX_OBSERVATION_CHARACTERS', '16000');
+    const {agent, browser, complete, emit} = fixture();
+    const batch = call('browserSnapshot');
+    batch.tool_calls = Array.from({length: 8}, (_, index) => ({
+      ...batch.tool_calls![0],
+      id: `snapshot-${index}`,
+    }));
+    let snapshot = 0;
+    vi.mocked(browser.observe)
+      .mockResolvedValueOnce('Initial shop page')
+      .mockImplementation(
+        async () =>
+          `URL: https://academybugs.com/\nSaved snapshot ${++snapshot}\n${'section '.repeat(1500)}`,
+      );
+    complete
+      .mockResolvedValueOnce(batch)
+      .mockImplementationOnce(async (messages, tools, _signal, required) => {
+        expect(required).toBeUndefined();
+        expect(
+          tools.some(tool => tool.function.name === 'browserSnapshot'),
+        ).toBe(true);
+        expect(contextCharacters(messages)).toBeLessThan(80000);
+        expect(messages[1].content).toContain(input.prompt);
+        expect(
+          messages.some(message => message.content?.includes('Saved snapshot 8')),
+        ).toBe(true);
+        return call('browserSnapshot');
+      });
+
+    const result = await agent.run(input, new AbortController().signal);
+
+    expect(result.stopReason).toBe('finished');
+    expect(browser.observe).toHaveBeenCalledTimes(10);
+    expect(emit).toHaveBeenCalledWith(
+      'agent.context_compacted',
+      expect.objectContaining({method: 'trimmed'}),
+    );
+  });
+
+  it('fits a finish report with saved observations into the remaining general test budget', async () => {
+    vi.stubEnv('AI_MAX_OBSERVATION_CHARACTERS', '35000');
+    const {agent, browser, complete} = fixture();
+    vi.mocked(browser.observe)
+      .mockResolvedValueOnce('Shop')
+      .mockResolvedValue(`Catalog returned HTTP 503. ${'Waiting '.repeat(3800)}`);
+    complete
+      .mockResolvedValueOnce({
+        ...call('browserSnapshot'),
+        usage: {inputTokens: 92000, outputTokens: 2239, totalTokens: 94239},
+      })
+      .mockImplementationOnce(
+        async (messages, tools, _signal, required, maxOutput) => {
+          expect(required).toBe('finish');
+          expect(tools.map(tool => tool.function.name)).toEqual(['finish']);
+          expect(messages[1].content).toContain(input.prompt);
+          expect(
+            messages.some(message =>
+              message.content?.includes('Catalog returned HTTP 503'),
+            ),
+          ).toBe(true);
+          expect(
+            94239 + requestInputEstimate(messages, tools) + maxOutput!,
+          ).toBeLessThanOrEqual(120000);
+          return call('finish', verdict);
+        },
+      );
+
+    const result = await agent.run(
+      {
+        ...input,
+        budget: {
+          maxTokens: 120000,
+          maxTurns: 15,
+          maxToolCalls: 30,
+          timeoutMs: 10000,
+        },
+      },
+      new AbortController().signal,
+    );
+
+    expect(result.stopReason).toBe('finished');
+    expect(complete).toHaveBeenCalledTimes(2);
   });
 
   it('restricts a rejected finish report to correction without exposing more browsing tools', async () => {

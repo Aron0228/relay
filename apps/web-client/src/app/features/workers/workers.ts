@@ -248,7 +248,8 @@ export class WorkersPage {
     if (!run.targetUrl) return '';
 
     try {
-      return new URL(run.targetUrl).host || run.targetUrl;
+      const {host, pathname} = new URL(run.targetUrl);
+      return host ? host + (pathname === '/' ? '' : pathname) : run.targetUrl;
     } catch {
       return run.targetUrl;
     }

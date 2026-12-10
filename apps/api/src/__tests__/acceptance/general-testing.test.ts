@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/naming-convention */
 import {Client} from '@loopback/testlab';
 import {randomInt, randomUUID} from 'node:crypto';
 import {afterAll, beforeAll, describe, expect, it, vi} from 'vitest';
@@ -66,55 +65,9 @@ describe('Scheduled general testing (acceptance)', () => {
   const hashes: string[] = [];
   const scheduleIds: string[] = [];
   let completedTask: Task;
-  let providerFails = false;
   let dispatches: ReturnType<typeof vi.spyOn>;
 
   beforeAll(async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
-        providerFails
-          ? new Response('Unavailable', {status: 500})
-          : new Response(
-              JSON.stringify({
-                choices: [
-                  {
-                    message: {
-                      role: 'assistant',
-                      content: null,
-                      tool_calls: [
-                        {
-                          id: 'foo',
-                          type: 'function',
-                          function: {
-                            name: 'finish',
-                            arguments: JSON.stringify({
-                              summary: 'Inspect the contact form',
-                              areas: [
-                                {
-                                  title: 'Contact form',
-                                  path: '/',
-                                  instruction:
-                                    'Check the visible contact form and its success message.',
-                                },
-                              ],
-                            }),
-                          },
-                        },
-                      ],
-                    },
-                  },
-                ],
-                usage: {
-                  prompt_tokens: 100,
-                  completion_tokens: 30,
-                  total_tokens: 130,
-                },
-              }),
-              {status: 200, headers: {'Content-Type': 'application/json'}},
-            ),
-      ),
-    );
     ({app, client} = await setupApplication());
     users = await app.get('repositories.UserRepository');
     workspaces = await app.get('repositories.WorkspaceRepository');
@@ -200,7 +153,6 @@ describe('Scheduled general testing (acceptance)', () => {
 
   afterAll(async () => {
     vi.restoreAllMocks();
-    vi.unstubAllGlobals();
     try {
       if (workspaceId) {
         await candidates.deleteAll({workspaceId});
@@ -250,6 +202,53 @@ describe('Scheduled general testing (acceptance)', () => {
     const stored = await tasks.find({where: {scheduleId: id}});
     expect(stored).toHaveLength(1);
     return stored[0];
+  }
+
+  async function planningRun(taskId: string) {
+    return (await runs.findOne({where: {taskId, stage: 'general_planning'}}))!;
+  }
+
+  async function finishPlanning(run: Run) {
+    const result: AgentResult = {
+      verdict: 'passed',
+      summary: 'Inspect the contact form',
+      confidence: 0,
+      steps: [],
+      observations: ['/'],
+      stopReason: 'finished',
+      turns: 1,
+      toolCalls: 1,
+      model: 'foo',
+      promptVersion: 'general-plan-v4',
+      tokenUsage: {
+        inputTokens: 100,
+        outputTokens: 30,
+        totalTokens: 130,
+        reportedRequests: 1,
+        unreportedRequests: 0,
+      },
+      generalPlan: {
+        summary: 'Inspect the contact form',
+        taskCount: 1,
+        areas: [
+          {
+            title: 'Contact form',
+            path: '/',
+            features: [{path: '/', label: 'Send'}],
+            instruction:
+              'Check the visible contact form and its success message.',
+          },
+        ],
+      },
+    };
+    await results.create({
+      runId: run.id,
+      type: 'general-planning',
+      status: result.verdict,
+      confidence: 0,
+      result,
+    });
+    await runs.updateById(run.id, {status: 'completed', endedAt: new Date()});
   }
 
   async function finish(run: Run, verified = false, failed = false) {
@@ -344,6 +343,47 @@ describe('Scheduled general testing (acceptance)', () => {
       .expect(422);
   });
 
+  it('queues an unscheduled general test for a member and starts planning it', async () => {
+    const url = `/api/workspaces/${workspaceId}/general-tests`;
+    const auth = `Bearer ${jakeToken}`;
+    await client.post(url).send({environmentId: environment.id}).expect(401);
+    await client
+      .post(url)
+      .set('Authorization', auth)
+      .send({environmentId: randomUUID()})
+      .expect(404);
+    const {count} = await schedules.count({workspaceId});
+    const response = await client
+      .post(url)
+      .set('Authorization', auth)
+      .send({
+        environmentId: environment.id,
+        instructions: 'Inspect the contact form',
+      })
+      .expect(202);
+    const id = response.body.id as string;
+
+    try {
+      const task = await tasks.findById(id);
+      expect(task).toMatchObject({
+        requestedBy: jakeId,
+        environmentId: environment.id,
+        status: 'pending',
+        issueBody: 'Inspect the contact form',
+      });
+      expect(task.scheduleId ?? null).toBeNull();
+      expect(task.scheduledFor ?? null).toBeNull();
+      expect(await schedules.count({workspaceId})).toEqual({count});
+      await testing.tick();
+      expect(
+        await runs.findOne({where: {taskId: id, stage: 'general_planning'}}),
+      ).toMatchObject({status: 'queued'});
+    } finally {
+      await runs.deleteAll({taskId: id});
+      await tasks.deleteById(id);
+    }
+  });
+
   it('deduplicates due occurrences and skips overlapping tasks', async () => {
     const task = await dueTask();
     await schedules.updateById(task.scheduleId!, {
@@ -361,24 +401,30 @@ describe('Scheduled general testing (acceptance)', () => {
     await schedules.updateById(task.scheduleId!, {enabled: false});
   });
 
-  it('plans without a browser worker, explores, and independently verifies a persisted candidate', async () => {
+  it('queues planning and coverage tasks together and independently verifies a persisted candidate', async () => {
     completedTask = await dueTask();
     dispatches.mockClear();
     await testing.tick();
-    const planning = await runs.findOne({
-      where: {taskId: completedTask.id, stage: 'general_planning'},
-    });
+    const planning = await planningRun(completedTask.id);
+    expect(planning.status).toBe('queued');
+    expect(dispatches).toHaveBeenCalledWith(planning.id);
+    await testing.tick();
     expect(
-      planning?.status,
-      JSON.stringify((await tasks.findById(completedTask.id)).toJSON()),
-    ).toBe('completed');
-    expect(dispatches).not.toHaveBeenCalled();
+      await runs.count({taskId: completedTask.id, stage: 'general_planning'}),
+    ).toEqual({count: 1});
+    await finishPlanning(planning);
+    await testing.tick();
+    expect(
+      (await tasks.findById(completedTask.id)).generalState?.taskCount,
+    ).toBe(1);
     await testing.tick();
     const discovery = await runs.findOne({
       where: {taskId: completedTask.id, stage: 'general_discovery'},
     });
     expect(discovery).toBeTruthy();
-    expect(dispatches).toHaveBeenCalled();
+    expect(discovery?.agentInput?.prompt).toContain('Send');
+    expect(discovery?.agentInput?.prompt).toContain('success message');
+    expect(dispatches).toHaveBeenCalledWith(discovery?.id);
     await finish(discovery!);
     await testing.tick();
     const candidate = await candidates.findOne({
@@ -388,6 +434,7 @@ describe('Scheduled general testing (acceptance)', () => {
     expect(candidate?.decision).toBe('pending');
     expect(candidate?.verificationRunId).not.toBe(discovery!.id);
     const verification = await runs.findById(candidate!.verificationRunId!);
+    expect(dispatches).toHaveBeenCalledWith(verification.id);
     await finish(verification, true);
     await testing.tick();
     expect((await candidates.findById(candidate!.id)).verificationStatus).toBe(
@@ -504,6 +551,8 @@ describe('Scheduled general testing (acceptance)', () => {
   it('does not turn provider failure in verification into a confirmed issue', async () => {
     const task = await dueTask();
     await testing.tick();
+    await finishPlanning(await planningRun(task.id));
+    await testing.tick();
     await testing.tick();
     const discovery = (await runs.findOne({
       where: {taskId: task.id, stage: 'general_discovery'},
@@ -527,12 +576,13 @@ describe('Scheduled general testing (acceptance)', () => {
 
   it('fails closed when the planner is unavailable and can pause or remove schedules', async () => {
     const task = await dueTask();
-    providerFails = true;
-    try {
-      await testing.tick();
-    } finally {
-      providerFails = false;
-    }
+    await testing.tick();
+    await runs.updateById((await planningRun(task.id)).id, {
+      status: 'failed',
+      endedAt: new Date(),
+      error: 'The planner could not inspect the landing page',
+    });
+    await testing.tick();
     expect((await tasks.findById(task.id)).outcome).toBe('inconclusive');
     const id = await createSchedule();
     await client

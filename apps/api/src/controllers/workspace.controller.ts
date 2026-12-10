@@ -202,6 +202,16 @@ export class WorkspaceController {
   }
 
   @authorizeIam(IAM_ACTION.WorkspaceRead, IAM_RESOURCE_TYPE.Workspace)
+  @get('/api/workspaces/{id}/knowledge')
+  exportKnowledge(
+    @param.path.string('id', {schema: {format: 'uuid'}}) id: string,
+    @inject(SecurityBindings.USER) user: UserProfile,
+  ) {
+    this.response.setHeader('Cache-Control', 'no-store');
+    return this.workspaces.exportKnowledge(id, user[securityId]);
+  }
+
+  @authorizeIam(IAM_ACTION.WorkspaceRead, IAM_RESOURCE_TYPE.Workspace)
   @get('/api/workspaces/{id}/members')
   members(
     @param.path.string('id', {schema: {format: 'uuid'}}) id: string,

@@ -1,3 +1,4 @@
+import type {GeneralPlan} from './general-testing';
 import {KnowledgeVerificationSummary} from './knowledge-tools';
 import {PrContextData} from './pr-context';
 /* eslint-disable @typescript-eslint/naming-convention -- Chat Completions protocol uses snake_case fields. */
@@ -27,7 +28,12 @@ export type AgentStopReason =
 export interface AgentInput {
   prompt: string;
   targetUrl: string;
-  generalTesting?: {path: string; title: string};
+  generalPlanning?: {maxAreas: number; maxPages: number};
+  generalTesting?: {
+    path: string;
+    title: string;
+    features?: {path: string; label: string}[];
+  };
   budget?: {
     maxTurns: number;
     maxToolCalls: number;
@@ -106,6 +112,7 @@ export interface AgentConclusion {
 }
 
 export interface AgentResult extends AgentConclusion {
+  generalPlan?: GeneralPlan;
   stopReason: AgentStopReason;
   turns: number;
   toolCalls: number;
@@ -136,6 +143,7 @@ export interface ChatMessage {
   images?: {url: string; detail: 'high' | 'low'}[];
   tool_calls?: ToolCall[];
   tool_call_id?: string;
+  finishReason?: 'length';
   usage?: {inputTokens: number; outputTokens: number; totalTokens: number};
 }
 
